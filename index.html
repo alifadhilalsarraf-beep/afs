@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0F6E56">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="AFS">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<title>AFS Accountant</title>
+<style>
+:root{--bg:#f4f5f3;--card:#fff;--tx:#1d1d1b;--mu:#6b6b66;--bd:#e2e2dc;--pr:#0F6E56;--ok:#0F6E56;--er:#B3261E;--wa:#B26A00}
+@media(prefers-color-scheme:dark){:root{--bg:#121413;--card:#1c1f1d;--tx:#ececE8;--mu:#9a9a94;--bd:#2c302d;--pr:#2bb08c;--ok:#4cc79f;--er:#ff7b72;--wa:#e0a040}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,-apple-system,"Segoe UI",Tahoma,sans-serif;padding:env(safe-area-inset-top) 0 0}
+#app{max-width:560px;margin:auto;padding:12px 12px 90px}
+h1{font-size:18px;margin:6px 0 12px}.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin-bottom:10px}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.mu{color:var(--mu);font-size:12px}.big{font-size:24px;font-weight:600}
+.ok{color:var(--ok)}.er{color:var(--er)}.wa{color:var(--wa)}.num{direction:ltr;unicode-bidi:embed}
+input,select{width:100%;padding:11px;margin:5px 0;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx);font:inherit}
+button{font:inherit;border:1px solid var(--bd);background:var(--card);color:var(--tx);border-radius:8px;padding:11px;cursor:pointer}
+button.p{background:var(--pr);color:#fff;border:none;width:100%;margin-top:6px}button.w{width:100%;margin-top:6px}
+.seg{display:flex;gap:6px}.seg button{flex:1}.seg .on{background:var(--pr);color:#fff;border-color:var(--pr)}
+.tabs{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--card);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
+.tabs button{flex:1;border:none;border-radius:0;background:none;padding:12px 2px;font-size:12px;color:var(--mu)}.tabs .on{color:var(--pr);font-weight:600}
+.fab{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom));left:16px;width:54px;height:54px;border-radius:50%;background:var(--pr);color:#fff;border:none;font-size:28px;box-shadow:0 2px 8px #0004}
+.ov{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;z-index:5}.sh{background:var(--bg);width:100%;max-width:560px;margin:auto;border-radius:16px 16px 0 0;padding:14px;max-height:92vh;overflow:auto}
+.ct{text-align:center;margin-top:40px}.err{color:var(--er);min-height:18px;font-size:13px}.lk{background:none;border:none;color:var(--pr);width:100%;margin-top:6px}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+<script>
+const CLIENT_ID='PUT_YOUR_CLIENT_ID.apps.googleusercontent.com';
+const LINKED_FILE='AFS_Mobile_Sync.json',NEW_FILE='AFS_Mobile_New.json';
+const COLS=['users','currencies','transactions','banks','assets','categories','deals','templates','settings','places','closings','plans','invoices'];
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const now=()=>Date.now()/1000,uid=()=>crypto.randomUUID().replace(/-/g,'');
+const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
+const fmt=(n,c='IQD')=>{n=Math.abs(n)<.005?0:n;const d=c==='IQD'?0:2;return n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})};
+let S=null,user=null,token=null,tab='home',gmail='';
+const idb=()=>new Promise(r=>{const q=indexedDB.open('afs',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result)});
+const kvGet=async k=>{const d=await idb();return new Promise(r=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>r(q.result)})};
+const save=async()=>{const d=await idb();d.transaction('kv','readwrite').objectStore('kv').put(S,'state')};
+const all=c=>Object.values(S.data[c]||{}).filter(r=>!r.deleted);
+const get=(c,id)=>(S.data[c]||{})[id];
+const put=(c,rec,rid)=>{rid=rid||rec.id||uid();rec.id=rid;rec.updated_at=now();rec.updated_by=S.device;rec.deleted=false;rec.created_at??=rec.updated_at;(S.data[c]??={})[rid]=rec;save();return rec};
+const del=(c,id)=>{const r=get(c,id);if(r){r.deleted=true;r.updated_at=now();r.updated_by=S.device;save()}};
+const rate=c=>c==='IQD'?1:+((get('currencies',c)||{}).rate||0);
+const base=(a,c,r)=>+a*(r??rate(c));
+function merge(inc){let n=0;for(const c of COLS){const m=S.data[c]??={};for(const[id,r]of Object.entries(inc[c]||{})){const x=m[id];if(!x||(r.updated_at||0)>(x.updated_at||0)){m[id]=r;n++}}}save();return n}
+const payload=k=>({app:'AFS Accountant',kind:k,version:1,exported_by:S.device,saved_by:S.device,exported_at:new Date().toISOString().slice(0,19),collections:S.data});
+const hex=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join('');
+async function pb(pw,saltHex){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveBits']);
+ const salt=new Uint8Array(saltHex.match(/../g).map(h=>parseInt(h,16)));return hex(await crypto.subtle.deriveBits({name:'PBKDF2',salt,iterations:200000,hash:'SHA-256'},k,256))}
+async function check(pw,name){const u=all('users').find(x=>(x.username||'').toLowerCase()===name.trim().toLowerCase());return u&&(await pb(pw,u.salt))===u.hash?u:null}
+async function newUser(name,pw){const salt=hex(crypto.getRandomValues(new Uint8Array(16)));return put('users',{username:name.trim(),salt,hash:await pb(pw,salt),role:'admin'})}
+function seed(){[['IQD','دينار عراقي',1],['USD','دولار أمريكي',1310]].forEach(([c,n,r])=>put('currencies',{code:c,name_ar:n,rate:r},c));
+ [['cat_inc_rent','income','إيجارات'],['cat_inc_sales','income','مبيعات'],['cat_inc_salary','income','راتب'],['cat_inc_other','income','إيرادات أخرى'],['cat_exp_monthly','expense','مصاريف شهرية'],['cat_exp_business','expense','مصاريف العمل'],['cat_exp_bills','expense','فواتير'],['cat_exp_transport','expense','وقود ونقل'],['cat_exp_personal','expense','مصاريف شخصية'],['cat_exp_other','expense','مصاريف أخرى']].forEach(([id,k,n])=>put('categories',{kind:k,name:n},id));
+ put('banks',{name:'الصندوق النقدي',type:'cash',currency:'IQD',opening_balance:0,opening_date:today()},'acc_cash_iqd');
+ put('settings',{seeded_v2:true,seeded_v4:true,seeded_v5:true,seeded_v6:true},'meta')}
+/* ---- calc (same rules as the desktop program) ---- */
+const opening=a=>[+(a.opening_balance??a.balance??0),a.opening_date||(a.created_at?new Date(a.created_at*1e3).toISOString().slice(0,10):'2000-01-01')];
+const lockDate=()=>all('closings').map(c=>c.end).filter(Boolean).sort().pop()||null;
+const locked=d=>{const l=lockDate();return !!(l&&d&&d<=l)};
+const dPay=(d,x)=>d.payments!=null?d.payments.filter(p=>x||!p.expected):d.amount==null?[]:[{date:d.date,account_id:d.account_id,amount:d.amount,currency:d.currency||'IQD',rate:d.rate}];
+const dRet=(d,x)=>(d.returns||[]).filter(r=>x||!r.expected).map(r=>r.currency?r:{...r,currency:d.currency||'IQD',rate:d.rate});
+const legs=(L,asOf,cur)=>L.reduce((t,l)=>asOf&&l.date>asOf?t:t+l.amount*(cur?rate(l.currency||'IQD'):(+l.rate||rate(l.currency||'IQD'))),0);
+const dStart=d=>{const x=dPay(d,1).map(p=>p.date);return x.length?x.sort()[0]:d.date||''};
+const dClosed=d=>d.status!=='closed'?null:d.close_date||(dRet(d).length?dRet(d).map(r=>r.date).sort().pop():dStart(d));
+const dOpen=(d,a)=>{if(a&&dStart(d)>a)return false;const c=dClosed(d);return !c||(a&&c>a)};
+function movements(){const o={};const add=(id,m)=>(o[id]??=[]).push(m);
+ for(const t of all('transactions')){if(t.pending)continue;const a=t.account_id,k=t.kind,tx=t.description||'';
+  if(k==='income'&&a)add(a,{date:t.date,amount:t.amount,text:tx});else if(k==='expense'&&a)add(a,{date:t.date,amount:-t.amount,text:tx});
+  else if(k==='transfer'){if(a)add(a,{date:t.date,amount:-t.amount,text:tx||'تحويل'});if(t.to_account_id)add(t.to_account_id,{date:t.date,amount:t.amount_to??t.amount,text:tx||'تحويل'})}}
+ for(const d of all('deals')){for(const l of dPay(d))if(l.account_id)add(l.account_id,{date:l.date,amount:-l.amount,text:d.name});for(const l of dRet(d))if(l.account_id)add(l.account_id,{date:l.date,amount:l.amount,text:d.name})}
+ for(const k in o)o[k].sort((a,b)=>a.date<b.date?-1:1);return o}
+const bal=(a,mv,asOf)=>{const[am,od]=opening(a);let t=(!asOf||od<=asOf)?am:0;for(const m of mv[a.id]||[])if(!asOf||m.date<=asOf)t+=m.amount;return t};
+function capital(){const mv=movements(),accs=all('banks');const ac=accs.reduce((s,a)=>s+base(bal(a,mv),a.currency),0);
+ const dl=all('deals').filter(d=>dOpen(d)).reduce((s,d)=>s+legs(dPay(d),null,1)-legs(dRet(d),null,1),0);
+ const as=all('assets').reduce((s,a)=>s+base(a.value,a.currency),0);return{ac,dl,as,total:ac+dl+as,mv,accs}}
+function month(ym){let i=0,e=0;const cat={};for(const t of all('transactions')){if(t.pending||!(t.date||'').startsWith(ym))continue;const v=base(t.amount,t.currency,+t.rate||undefined);
+ if(t.kind==='income')i+=v;else if(t.kind==='expense'){e+=v;cat[t.category_id]=(cat[t.category_id]||0)+v}}return{i,e,cat}}
+/* ---- Google Drive ---- */
+function gtoken(){return new Promise((ok,no)=>{if(CLIENT_ID.startsWith('PUT'))return no(new Error('لم يُضبط Google Client ID بعد (راجع دليل التشغيل).'));
+ if(!window.google)return no(new Error('تعذّر تحميل خدمة Google. تحقق من الإنترنت.'));
+ google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/userinfo.email',
+ callback:r=>{if(!r.access_token)return no(new Error(r.error||'فشل الدخول'));token=r.access_token;fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json()).then(j=>{gmail=j.email||''}).catch(()=>{}).finally(()=>ok())},
+ error_callback:e=>no(new Error(e.type||'أُلغي الدخول'))}).requestAccessToken()})}
+const api=async(u,o={})=>{const r=await fetch(u,{...o,headers:{Authorization:'Bearer '+token,...(o.headers||{})}});if(!r.ok)throw new Error('Google Drive: '+r.status);return r};
+async function sync(){if(!token)await gtoken();const name=S.syncName||NEW_FILE;let id=S.fileId;
+ if(!id){const q=encodeURIComponent(`name='${name}' and trashed=false`);id=((await(await api('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id)')).json()).files[0]||{}).id||null}
+ if(id){try{merge(((await(await api(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json()).collections)||{})}catch(e){if(!/404/.test(e.message))throw e;id=null}}
+ const body=JSON.stringify(payload('sync'));
+ if(id)await api(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});
+ else{const b='afsb',mp=`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name,mimeType:'application/json'})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+  id=(await(await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp})).json()).id}
+ S.fileId=id;S.lastSync=Date.now();save()}
+/* ---- start / login ---- */
+const app=h=>{$('#app').innerHTML=h};
+async function boot(){S=await kvGet('state');if(!S){S={device:uid(),data:{},fileId:null,syncName:null,lastSync:null};await save()}
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});all('users').length?login():welcome()}
+function welcome(){app(`<div class="ct"><div style="font-size:46px">💼</div><h1>AFS Accountant</h1><p class="mu">حساباتك معك أينما كنت</p></div>
+<div style="margin-top:50px"><button class="p" id="g">الدخول بحساب Google</button><button class="w" id="n">حساب جديد على هذا الهاتف فقط</button><p class="err" id="e"></p>
+<p class="mu ct" style="margin-top:6px">المزامنة عبر ملف خاص في Google Drive الخاص بك</p></div>`);
+ $('#g').onclick=async()=>{try{await gtoken();linkScreen()}catch(e){$('#e').textContent=e.message}};$('#n').onclick=()=>linkScreen(true)}
+function linkScreen(forceNew){let isNew=!!forceNew;const draw=()=>{app(`<h1>${isNew?'حساب جديد':'ربط بحساب الحاسوب'}</h1>${gmail?`<div class="card ok">✓ ${esc(gmail)}</div>`:''}
+<input id="u" placeholder="اسم المستخدم" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password">
+${isNew?'<input id="p2" type="password" placeholder="تأكيد كلمة المرور">':'<label class="mu">ملف البيانات (.afs) المُصدَّر من الحاسوب</label><input id="f" type="file">'}
+<p class="err" id="e"></p><button class="p" id="go">${isNew?'إنشاء الحساب':'دخول ومزامنة'}</button>
+<button class="lk" id="sw">${isNew?'لدي حساب في الحاسوب — ربط':'لا أملك ملفاً: إنشاء حساب جديد غير مرتبط'}</button><button class="lk" id="bk">رجوع</button>`);
+ $('#sw').onclick=()=>{isNew=!isNew;draw()};$('#bk').onclick=welcome;
+ $('#go').onclick=async()=>{const e=m=>$('#e').textContent=m,u=$('#u').value,p=$('#p').value;if(!u||!p)return e('أدخل اسم المستخدم وكلمة المرور');
+  try{$('#go').textContent='جارٍ العمل…';
+  if(isNew){if(p!==$('#p2').value)return e('كلمتا المرور غير متطابقتين');S.data={};S.fileId=null;S.syncName=NEW_FILE;seed();user=await newUser(u,p)}
+  else{const f=$('#f').files[0];if(!f)return e('اختر ملف البيانات (.afs)');let j;try{j=JSON.parse(await f.text())}catch{return e('الملف غير صالح')}
+   if(j.app!=='AFS Accountant'||!j.collections)return e('هذا ليس ملف AFS Accountant');S.data={};S.fileId=null;S.syncName=LINKED_FILE;merge(j.collections);
+   user=await check(p,u);if(!user){S.data={};await save();return e('اسم المستخدم أو كلمة المرور غير صحيحة')}}
+  await save();if(token)try{await sync()}catch(x){console.warn(x)}shell()}catch(x){e(x.message)}finally{if($('#go'))$('#go').textContent=isNew?'إنشاء الحساب':'دخول ومزامنة'}}};draw()}
+function login(){app(`<div class="ct"><div style="font-size:40px">🔒</div><h1>تسجيل الدخول</h1></div><input id="u" placeholder="اسم المستخدم" autocapitalize="none"><input id="p" type="password" placeholder="كلمة المرور"><p class="err" id="e"></p><button class="p" id="go">دخول</button>`);
+ $('#go').onclick=async()=>{user=await check($('#p').value,$('#u').value);user?shell():$('#e').textContent='اسم المستخدم أو كلمة المرور غير صحيحة'}}
+/* ---- shell ---- */
+const TABS=[['home','الرئيسية'],['list','القيود'],['acc','الحسابات'],['set','الإعدادات']];
+function shell(){app(`<div id="v"></div><div class="tabs">${TABS.map(([k,n])=>`<button data-k="${k}" class="${k===tab?'on':''}">${n}</button>`).join('')}</div><button class="fab" id="add" aria-label="قيد جديد">+</button>`);
+ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.k;shell()});$('#add').onclick=()=>entryForm();view()}
+const view=()=>({home,list,acc,set}[tab])();
+const V=h=>{$('#v').innerHTML=h};
+const catName=id=>(get('categories',id)||{}).name||'';
+const accName=id=>(get('banks',id)||{}).name||'';
+function home(){const c=capital(),ym=today().slice(0,7),m=month(ym);const pend=all('transactions').filter(t=>t.pending&&t.date<=today());
+ const last=all('transactions').filter(t=>!t.pending).sort((a,b)=>a.date<b.date?1:-1).slice(0,6);
+ V(`<h1>الرئيسية</h1><div class="card"><div class="mu">رأس المال (د.ع)</div><div class="big num">${fmt(c.total)}</div><div class="mu">حسابات ${fmt(c.ac)} · أصول ${fmt(c.as)} · صفقات ${fmt(c.dl)}</div></div>
+<div class="row"><div class="card" style="flex:1"><div class="mu">إيرادات الشهر</div><b class="ok num">${fmt(m.i)}</b></div><div class="card" style="flex:1"><div class="mu">مصروفات الشهر</div><b class="er num">${fmt(m.e)}</b></div></div>
+${pend.length?`<div class="card"><b class="wa">بانتظار الموافقة (${pend.length})</b>${pend.map(t=>`<div class="row" style="margin-top:8px"><span>${esc(t.description||catName(t.category_id)||t.kind)}<br><span class="mu">${t.date} · <span class="num">${fmt(t.amount,t.currency)} ${t.currency}</span></span></span><button data-a="${t.id}">موافقة</button></div>`).join('')}</div>`:''}
+<div class="card"><b>آخر القيود</b>${last.map(txRow).join('')||'<p class="mu">لا توجد قيود بعد.</p>'}</div>`);
+ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const t={...get('transactions',b.dataset.a),pending:false,confirmed:true,confirmed_by:user.username};put('transactions',t);home()});bindRows()}
+const txRow=t=>{const s=t.kind==='income'?'+':t.kind==='expense'?'−':'⇄',cl=t.kind==='income'?'ok':t.kind==='expense'?'er':'';
+ return`<div class="row" data-t="${t.id}" style="padding:9px 0;border-top:1px solid var(--bd)"><span>${esc(t.description||catName(t.category_id)||(t.kind==='transfer'?'تحويل':''))}<br><span class="mu">${t.date} · ${esc(accName(t.account_id))}${t.pending?' · <span class="wa">مجدول</span>':''}${locked(t.date)?' 🔒':''}</span></span><b class="${cl} num">${s}${fmt(t.amount,t.currency)}</b></div>`};
+const bindRows=()=>document.querySelectorAll('[data-t]').forEach(r=>r.onclick=()=>rowSheet(r.dataset.t));
+function list(){const L=all('transactions').sort((a,b)=>a.date<b.date?1:-1).slice(0,150);V(`<h1>القيود</h1><div class="card">${L.map(txRow).join('')||'<p class="mu">لا توجد قيود.</p>'}</div>`);bindRows()}
+function acc(){const c=capital();V(`<h1>الحسابات</h1>${c.accs.map(a=>`<div class="card row" data-s="${a.id}"><span>${esc(a.name)}<br><span class="mu">${a.currency}</span></span><b class="num">${fmt(bal(a,c.mv),a.currency)}</b></div>`).join('')||'<p class="mu">لا توجد حسابات.</p>'}`);
+ document.querySelectorAll('[data-s]').forEach(r=>r.onclick=()=>stmt(r.dataset.s,c.mv))}
+function sheet(h){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sh">${h}</div>`;o.onclick=e=>{if(e.target===o)o.remove()};document.body.appendChild(o);return o}
+function stmt(id,mv){const a=get('banks',id),[am,od]=opening(a);let b=am;const rows=[[od,'رصيد افتتاحي',am,b],...(mv[id]||[]).map(m=>[m.date,m.text,m.amount,b+=m.amount])];
+ sheet(`<h1>${esc(a.name)}</h1>${rows.reverse().map(r=>`<div class="row" style="padding:7px 0;border-top:1px solid var(--bd)"><span>${esc(r[1])}<br><span class="mu">${r[0]}</span></span><span style="text-align:left"><b class="${r[2]<0?'er':'ok'} num">${r[2]>0?'+':''}${fmt(r[2],a.currency)}</b><br><span class="mu num">${fmt(r[3],a.currency)}</span></span></div>`).join('')}`)}
+function rowSheet(id){const t=get('transactions',id),o=sheet(`<h1>${esc(t.description||catName(t.category_id)||'قيد')}</h1><p class="mu">${t.date} · ${fmt(t.amount,t.currency)} ${t.currency}</p><button class="p" id="ed">تعديل</button><button class="w er" id="dl">حذف</button>`);
+ $('.ov #ed').onclick=()=>{o.remove();entryForm(id)};$('.ov #dl').onclick=()=>{if(locked(t.date)&&!t.pending)return alert('هذه الفترة مغلقة ولا يمكن تعديلها.');if(confirm('حذف هذا القيد؟')){del('transactions',id);o.remove();shell()}}}
+function entryForm(id){const old=id&&get('transactions',id),accs=all('banks');if(!accs.length)return alert('أضف حساباً من الحاسوب أولاً.');
+ let kind=old?.kind||'expense';const opt=(L,sel)=>L.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.name)}${x.currency?' ('+x.currency+')':''}</option>`).join('');
+ const o=sheet(`<h1>${old?'تعديل قيد':'قيد جديد'}</h1><div class="seg" id="k">${[['expense','مصروف'],['income','إيراد'],['transfer','تحويل']].map(([k,n])=>`<button data-k="${k}">${n}</button>`).join('')}</div>
+<input id="am" inputmode="decimal" placeholder="المبلغ" value="${old?old.amount:''}"><select id="ac">${opt(accs,old?.account_id)}</select>
+<div id="tr"><select id="to">${opt(accs,old?.to_account_id)}</select><input id="at" inputmode="decimal" placeholder="المبلغ المستلم (إن اختلفت العملة)" value="${old?.amount_to??''}"></div>
+<select id="ct"></select><input id="ds" placeholder="الوصف" value="${esc(old?.description||'')}"><input id="dt" type="date" value="${old?.date||today()}"><p class="err" id="e"></p><button class="p" id="sv">حفظ</button>`);
+ const q=s=>o.querySelector(s),draw=()=>{o.querySelectorAll('#k button').forEach(b=>b.classList.toggle('on',b.dataset.k===kind));q('#tr').style.display=kind==='transfer'?'block':'none';
+  q('#ct').style.display=kind==='transfer'?'none':'block';q('#ct').innerHTML=opt(all('categories').filter(c=>c.kind===kind),old?.category_id)};
+ o.querySelectorAll('#k button').forEach(b=>b.onclick=()=>{kind=b.dataset.k;draw()});draw();
+ q('#sv').onclick=()=>{const e=m=>q('#e').textContent=m,amount=parseFloat(q('#am').value),aid=q('#ac').value,a=get('banks',aid),date=q('#dt').value;
+  if(!(amount>0))return e('أدخل مبلغاً صحيحاً');if(!date)return e('اختر التاريخ');if(locked(date)||(old&&!old.pending&&locked(old.date)))return e('هذه الفترة مغلقة ولا يمكن إضافة قيود فيها.');
+  const rec={...(old||{}),kind,date,amount,currency:a.currency,rate:rate(a.currency),account_id:aid,description:q('#ds').value.trim(),user:user.username};
+  if(kind==='transfer'){const to=q('#to').value,b=get('banks',to);if(to===aid)return e('اختر حسابين مختلفين');const at=b.currency===a.currency?amount:parseFloat(q('#at').value);if(!(at>0))return e('أدخل المبلغ المستلم');Object.assign(rec,{to_account_id:to,category_id:null,amount_to:at})}
+  else{rec.category_id=q('#ct').value;rec.to_account_id=null;delete rec.amount_to}
+  if(date>today()){rec.pending=true;delete rec.confirmed}else if(!rec.pending)rec.pending=false;put('transactions',rec,id);o.remove();shell()}}
+function set(){V(`<h1>الإعدادات</h1><div class="card"><div class="mu">المستخدم</div><b>${esc(user.username)}</b><br><span class="mu">${S.lastSync?'آخر مزامنة: '+new Date(S.lastSync).toLocaleString('ar'):'لم تتم مزامنة بعد'}</span><p class="err" id="e"></p><button class="p" id="sy">مزامنة مع Google Drive</button></div>
+<div class="card"><b>نقل البيانات</b><button class="w" id="ex">تصدير ملف البيانات (.afs)</button><label class="mu">استيراد ودمج ملف .afs</label><input id="im" type="file"></div>
+<div class="card"><button class="w er" id="lo">تسجيل الخروج</button></div><p class="mu ct">AFS Accountant — نسخة الموبايل 1.0 · بدون فواتير</p>`);
+ $('#sy').onclick=async()=>{$('#e').textContent='جارٍ المزامنة…';try{await sync();set();$('#e').textContent='تمت المزامنة ✓';$('#e').style.color='var(--ok)'}catch(x){$('#e').style.color='';$('#e').textContent=x.message}};
+ $('#ex').onclick=async()=>{const f=new File([JSON.stringify(payload('export'))],`AFS_Data_${today()}.afs`,{type:'application/json'});
+  if(navigator.canShare&&navigator.canShare({files:[f]}))try{return await navigator.share({files:[f]})}catch{}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
+ $('#im').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(j.app!=='AFS Accountant')throw 0;alert('تم دمج '+merge(j.collections)+' سجل');shell()}catch{alert('الملف غير صالح')}};
+ $('#lo').onclick=()=>{user=null;token=null;login()}}
+boot();
+</script>
+</body>
+</html>
