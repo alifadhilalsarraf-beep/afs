@@ -45,7 +45,7 @@ button:active{transform:scale(.975)}
 .hero-dots{display:flex;justify-content:center;gap:6px;position:absolute;bottom:9px;left:0;right:0;direction:ltr}
 .hero-dot{width:6px;height:6px;border:0;padding:0;border-radius:9px;background:#ffffff70;min-width:6px}
 .hero-dot.on{width:19px;background:#fff}
-.home-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.banner-choice{padding:8px 0;border-bottom:1px solid var(--bd);font-size:13px}.banner-choice:last-of-type{border-bottom:0}.home-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
 .home-shortcut{border:1px solid var(--bd);background:var(--card);border-radius:13px;padding:12px 6px;text-align:center;font-size:12px}
 .home-shortcut span{display:block;font-size:21px;margin-bottom:4px}
 @media(prefers-reduced-motion:reduce){.hero-track,button{transition:none!important}}
@@ -56,7 +56,7 @@ button:active{transform:scale(.975)}
 <div id="app"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const CLIENT_ID='669313155127-7cr0fpl2j50i4kdhlaqjquiabt60g2o4.apps.googleusercontent.com';
+const CLIENT_ID='PUT_YOUR_CLIENT_ID.apps.googleusercontent.com';
 const SHARED_NAME='AFS_Data.afs',NEW_FILE='AFS_Mobile_New.json';
 const COLS=['users','currencies','transactions','banks','assets','categories','deals','templates','settings','places','closings','plans','invoices','reports'];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -64,6 +64,16 @@ const now=()=>Date.now()/1000,uid=()=>crypto.randomUUID().replace(/-/g,'');
 const today=()=>new Date(Date.now()-new Date().getTimezoneOffset()*6e4).toISOString().slice(0,10);
 const fmt=(n,c='IQD')=>{n=Math.abs(n)<.005?0:n;const d=c==='IQD'?0:2;return n.toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d})};
 let S=null,user=null,token=null,tab='home',gmail='';
+const HOME_BANNERS=[
+ {id:'overview',title:'إدارة مالية أوضح… وقرارات أذكى',sub:'تابع رأس المال وحركة حساباتك من مكان واحد',kicker:'AFS ACCOUNTANT · SMART FINANCE',action:'عرض الحسابات ←',target:'acc',titleEn:'Clearer finances, smarter decisions',subEn:'Follow your capital and account activity in one place',actionEn:'View accounts →'},
+ {id:'reports',title:'كل أرقامك أمامك بصورة مبسطة',sub:'راجع الإيرادات والمصروفات والتقارير بسهولة',kicker:'YOUR FINANCIAL OVERVIEW',action:'استعراض التقارير ←',target:'rep',titleEn:'Your numbers, clearly presented',subEn:'Review income, expenses and reports with ease',actionEn:'View reports →'},
+ {id:'add',title:'سجّل معاملاتك أولاً بأول',sub:'أضف قيداً جديداً واحتفظ ببياناتك محدثة',kicker:'STAY IN CONTROL',action:'إضافة قيد جديد +',target:'add',titleEn:'Keep every transaction up to date',subEn:'Add a new entry and keep your records current',actionEn:'Add an entry +'},
+ {id:'sync',title:'بياناتك متزامنة أينما كنت',sub:'حافظ على نسخة بياناتك محدثة عبر Google Drive',kicker:'YOUR DATA, IN SYNC',action:'مزامنة الآن ↻',target:'sync',titleEn:'Your data, wherever you are',subEn:'Keep your records updated with Google Drive',actionEn:'Sync now ↻'},
+ {id:'tips',title:'نظرة ذكية على أداء عملك',sub:'تابع اتجاهات الإيرادات والمصروفات واتخذ قرارك بثقة',kicker:'SMART BUSINESS INSIGHTS',action:'فتح التقارير ←',target:'rep',titleEn:'A smarter view of your business',subEn:'Track income and spending trends with confidence',actionEn:'Open reports →'}
+];
+const bannerIds=()=>{const a=Array.isArray(S.homeBanners)?S.homeBanners.filter(x=>HOME_BANNERS.some(b=>b.id===x)).slice(0,3):['overview','reports','add'];return a.length?a:['overview','reports','add']};
+function bannerSettings(){const en=S.lang==='en';return `<div class="card"><b>${en?'Home page banners':'بانرات الصفحة الرئيسية'}</b><p class="mu">${en?'Choose up to 3 banners to show on the home page.':'اختر حتى 3 بانرات فقط لعرضها في الصفحة الرئيسية.'}</p>${HOME_BANNERS.map(b=>`<label class="row banner-choice"><span>${en?b.titleEn:b.title}</span><input type="checkbox" data-banner="${b.id}" style="width:auto" ${bannerIds().includes(b.id)?'checked':''}></label>`).join('')}<div class="mu" id="bannerCount">${en?'Selected: ':'المحدد: '}${bannerIds().length}/3</div></div>`}
+
 const idb=()=>new Promise(r=>{const q=indexedDB.open('afs',1);q.onupgradeneeded=()=>q.result.createObjectStore('kv');q.onsuccess=()=>r(q.result)});
 const kvGet=async k=>{const d=await idb();return new Promise(r=>{const q=d.transaction('kv').objectStore('kv').get(k);q.onsuccess=()=>r(q.result)})};
 const save=async()=>{const d=await idb();d.transaction('kv','readwrite').objectStore('kv').put(S,'state')};
@@ -148,7 +158,7 @@ function paintChip(){const c=$('#stt');if(!c)return;const t=S.lastSync?new Date(
 const syncInfo=()=>S.lastSync?`آخر مزامنة: ${new Date(S.lastSync).toLocaleString(S.lang)}${S.lastInfo?' · جُلب '+S.lastInfo.pulled+(S.lastInfo.pushed?' · أُرسل':''):''}`:'لم تتم مزامنة بعد';
 /* ---- start / login ---- */
 const app=h=>{$('#app').innerHTML=h};
-async function boot(){S=await kvGet('state');if(!S){S={device:uid(),data:{},fileId:null,syncName:null,lastSync:null};await save()}S.lang??='ar';if(!S.adv)delete S.backup;if(S.syncName==='AFS_Mobile_Sync.json'){S.syncName=SHARED_NAME;S.fileId=null}applyLang();
+async function boot(){S=await kvGet('state');if(!S){S={device:uid(),data:{},fileId:null,syncName:null,lastSync:null};await save()}S.lang??='ar';if(!Array.isArray(S.homeBanners))S.homeBanners=['overview','reports','add'];if(!S.adv)delete S.backup;if(S.syncName==='AFS_Mobile_Sync.json'){S.syncName=SHARED_NAME;S.fileId=null}applyLang();
  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});all('users').length?login():welcome()}
 function welcome(){app(`<div class="ct"><div style="font-size:46px">💼</div><h1>AFS Accountant</h1><p class="mu">حساباتك معك أينما كنت</p></div>
 <div style="margin-top:50px"><button class="p" id="g">الدخول بحساب Google</button><button class="w" id="n">حساب جديد على هذا الهاتف فقط</button><p class="err" id="e"></p>
@@ -190,10 +200,8 @@ function home(){const c=capital(),T=today(),ym=T.slice(0,7),m=month(ym),pm=month
  const top=Object.fromEntries(Object.entries(m.cat).sort((a,b)=>b[1]-a[1]).slice(0,5)),k=(t,v,cl,h)=>`<div class="card"><div class="mu">${t}</div><b class="${cl} num" style="font-size:17px">${v}</b><div class="mu">${h||''}</div></div>`;
  V(`<section class="hero-wrap" id="homeHero" aria-label="لوحة المعلومات">
  <div class="hero-track" id="heroTrack">
-  <article class="hero-slide"><div><div class="hero-kicker">AFS ACCOUNTANT · SMART FINANCE</div><div class="hero-title">إدارة مالية أوضح… وقرارات أذكى</div><div class="hero-sub">تابع رأس المال وحركة حساباتك من مكان واحد</div></div><button class="hero-action" data-hero="acc">عرض الحسابات ←</button></article>
-  <article class="hero-slide"><div><div class="hero-kicker">YOUR FINANCIAL OVERVIEW</div><div class="hero-title">كل أرقامك أمامك بصورة مبسطة</div><div class="hero-sub">راجع الإيرادات والمصروفات والتقارير بسهولة</div></div><button class="hero-action" data-hero="rep">استعراض التقارير ←</button></article>
-  <article class="hero-slide"><div><div class="hero-kicker">STAY IN CONTROL</div><div class="hero-title">سجّل معاملاتك أولاً بأول</div><div class="hero-sub">أضف قيداً جديداً واحتفظ ببياناتك متزامنة</div></div><button class="hero-action" data-hero="add">إضافة قيد جديد +</button></article>
- </div><div class="hero-dots" id="heroDots"><button class="hero-dot on" aria-label="1"></button><button class="hero-dot" aria-label="2"></button><button class="hero-dot" aria-label="3"></button></div>
+  ${bannerIds().map(id=>{const b=HOME_BANNERS.find(x=>x.id===id),en=S.lang==='en';return `<article class="hero-slide"><div><div class="hero-kicker">${b.kicker}</div><div class="hero-title">${en?b.titleEn:b.title}</div><div class="hero-sub">${en?b.subEn:b.sub}</div></div><button class="hero-action" data-hero="${b.target}">${en?b.actionEn:b.action}</button></article>`}).join('')}
+ </div><div class="hero-dots" id="heroDots">${bannerIds().map((_,i)=>`<button class="hero-dot ${i===0?'on':''}" aria-label="${i+1}"></button>`).join('')}</div>
 </section>
 <div class="home-shortcuts">
  <button class="home-shortcut" data-shortcut="add"><span>＋</span>قيد جديد</button>
@@ -210,7 +218,7 @@ ${Object.keys(top).length?`<div class="card"><b>المصروفات حسب الت
 <div class="card"><b>الحسابات</b>${c.accs.map(a=>`<div class="row" style="padding:4px 0"><span>${esc(a.name)}</span><span class="num">${fmt(bal(a,c.mv),a.currency)} ${a.currency}</span></div>`).join('')||'<p class="mu">لا توجد حسابات.</p>'}</div>
 <div class="card"><b>آخر القيود</b>${last.slice(0,6).map(txRow).join('')||'<p class="mu">لا توجد قيود بعد.</p>'}</div>`);
  document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const t={...get('transactions',b.dataset.a),pending:false,confirmed:true,confirmed_by:user.username};put('transactions',t);home()});
- document.querySelectorAll('[data-hero],[data-shortcut]').forEach(b=>b.onclick=()=>{const k=b.dataset.hero||b.dataset.shortcut;if(k==='add')entryForm();else{tab=k;shell()}});
+ document.querySelectorAll('[data-hero],[data-shortcut]').forEach(b=>b.onclick=()=>{const k=b.dataset.hero||b.dataset.shortcut;if(k==='add')entryForm();else if(k==='sync'){sync().then(()=>home()).catch(x=>alert(explain(x.message)))}else{tab=k;shell()}});
  initHomeCarousel();bindRows()}
 
 let heroTimer=null;
@@ -256,11 +264,17 @@ function entryForm(id){const old=id&&get('transactions',id),accs=all('banks');if
 function set(){const en=S.lang==='en';V(`<h1>الإعدادات</h1><div class="card"><div class="mu">المستخدم</div><b>${esc(user.username)}</b><br><span class="mu">${syncInfo()}</span><p class="err" id="e"></p><button class="p" id="sy">مزامنة مع Google Drive</button></div>
 <div class="card"><b>ملف المزامنة</b><br><span class="mu">${esc((S.backup&&S.adv)?S.backup.name:S.syncName||SHARED_NAME)} ${S.fileId||S.backup?'✓':''}</span><label class="row" style="margin-top:8px"><span class="mu">وصول كامل إلى Drive (متقدم)</span><input type="checkbox" id="adv" style="width:auto" ${S.adv?'checked':''}></label>${S.adv?'<button class="w" id="bk">اختيار ملف من Drive</button>':''}</div>
 <div class="card"><b>إدارة البيانات</b>${[['accounts','الحسابات'],['categories','التصنيفات'],['currencies','العملات وأسعار الصرف']].map(([k,n])=>`<button class="w" data-m="${k}">${n}</button>`).join('')}</div>
-<div class="card"><b>التفضيلات</b><div class="seg" style="margin-top:6px"><button data-l="ar" class="${en?'':'on'}">العربية</button><button data-l="en" class="${en?'on':''}">English</button></div><button class="w" id="pw">تغيير كلمة المرور</button></div>
+<div class="card"><b>التفضيلات</b><div class="seg" style="margin-top:6px"><button data-l="ar" class="${en?'':'on'}">العربية</button><button data-l="en" class="${en?'on':''}">English</button></div><button class="w" id="pw">تغيير كلمة المرور</button></div>${bannerSettings()}
 <div class="card"><b>نقل البيانات</b><button class="w" id="ex">تصدير ملف البيانات (.afs)</button><label class="mu">استيراد ودمج ملف .afs</label><input id="im" type="file"></div>
 <div class="card"><button class="w" id="lo">تسجيل الخروج</button><button class="w er" id="wp">حذف بيانات هذا الهاتف</button></div>${notifCard()}<p class="mu ct">AFS Accountant — نسخة الموبايل 1.4 · بدون فواتير</p>`);bindNotif();
  $('#sy').onclick=async()=>{$('#e').textContent='جارٍ المزامنة…';try{await sync();set();$('#e').textContent='تمت المزامنة ✓';$('#e').style.color='var(--ok)'}catch(x){$('#e').style.color='';$('#e').textContent=explain(x.message)}};
- document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>manage(b.dataset.m));document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.lang=b.dataset.l;save();applyLang();shell()});$('#pw').onclick=pwForm;if($('#bk'))$('#bk').onclick=pickBackup;$('#adv').onchange=e=>{S.adv=e.target.checked;token=null;if(!S.adv)delete S.backup;save();set()};if(lvl(user)!=='full')document.querySelectorAll('[data-m]').forEach(b=>b.parentElement.remove());
+ document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>manage(b.dataset.m));document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.lang=b.dataset.l;save();applyLang();shell()});
+ document.querySelectorAll('[data-banner]').forEach(b=>b.onchange=async()=>{
+  let selected=bannerIds();
+  if(b.checked){if(selected.length>=3){b.checked=false;alert(S.lang==='en'?'You can select up to 3 banners only.':'يمكنك اختيار 3 بانرات فقط.');return;}selected.push(b.dataset.banner);}
+  else{selected=selected.filter(x=>x!==b.dataset.banner);if(!selected.length)selected=['overview'];}
+  S.homeBanners=selected;await save();set();
+ });$('#pw').onclick=pwForm;if($('#bk'))$('#bk').onclick=pickBackup;$('#adv').onchange=e=>{S.adv=e.target.checked;token=null;if(!S.adv)delete S.backup;save();set()};if(lvl(user)!=='full')document.querySelectorAll('[data-m]').forEach(b=>b.parentElement.remove());
  $('#ex').onclick=async()=>{const f=new File([JSON.stringify(payload('export'))],`AFS_Data_${today()}.afs`,{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[f]}))try{return await navigator.share({files:[f]})}catch{}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
  $('#im').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(j.app!=='AFS Accountant')throw 0;alert('تم دمج '+merge(j.collections)+' سجل');shell()}catch{alert('الملف غير صالح')}};
@@ -367,7 +381,7 @@ const EN={'آخر 6 أشهر':'Last 6 months','إدارة مالية أوضح…
 'هذه الفترة مغلقة ولا يمكن تعديلها.':'This period is closed and cannot be edited.','حذف هذا القيد؟':'Delete this entry?','تعديل قيد':'Edit entry','قيد جديد':'New entry','مصروف':'Expense','إيراد':'Income','المبلغ':'Amount','المبلغ المستلم (إن اختلفت العملة)':'Amount received (if currency differs)','الوصف':'Description','حفظ':'Save','أضف حساباً من الإعدادات أولاً.':'Add an account in Settings first.',
 'أدخل مبلغاً صحيحاً':'Enter a valid amount','اختر التاريخ':'Choose a date','هذه الفترة مغلقة ولا يمكن إضافة قيود فيها.':'This period is closed; entries cannot be added.','اختر حسابين مختلفين':'Choose two different accounts','أدخل المبلغ المستلم':'Enter the amount received',
 'المستخدم':'User','لم تتم مزامنة بعد':'Not synced yet','مزامنة مع Google Drive':'Sync with Google Drive','جارٍ المزامنة…':'Syncing…','تمت المزامنة ✓':'Synced ✓','نقل البيانات':'Data transfer','تصدير ملف البيانات (.afs)':'Export data file (.afs)','استيراد ودمج ملف .afs':'Import and merge a .afs file','تسجيل الخروج':'Sign out','AFS Accountant — نسخة الموبايل 1.4 · بدون فواتير':'AFS Accountant — Mobile 1.4 · no invoices',
-'إدارة البيانات':'Manage data','التصنيفات':'Categories','العملات وأسعار الصرف':'Currencies and exchange rates','التفضيلات':'Preferences','تغيير كلمة المرور':'Change password','كلمة المرور الحالية':'Current password','كلمة المرور الجديدة':'New password','تأكيد كلمة المرور الجديدة':'Confirm new password','إضافة':'Add','اسم الحساب':'Account name','صندوق نقدي':'Cash box','حساب بنكي':'Bank account','الرصيد الافتتاحي':'Opening balance','اسم التصنيف':'Category name','رمز العملة (مثل EUR)':'Currency code (e.g. EUR)','اسم العملة':'Currency name','السعر مقابل الدينار':'Rate in IQD',
+'بانرات الصفحة الرئيسية':'Home page banners','اختر حتى 3 بانرات فقط لعرضها في الصفحة الرئيسية.':'Choose up to 3 banners to show on the home page.','المحدد: ':'Selected: ','يمكنك اختيار 3 بانرات فقط.':'You can select up to 3 banners only.','إدارة البيانات':'Manage data','التصنيفات':'Categories','العملات وأسعار الصرف':'Currencies and exchange rates','التفضيلات':'Preferences','تغيير كلمة المرور':'Change password','كلمة المرور الحالية':'Current password','كلمة المرور الجديدة':'New password','تأكيد كلمة المرور الجديدة':'Confirm new password','إضافة':'Add','اسم الحساب':'Account name','صندوق نقدي':'Cash box','حساب بنكي':'Bank account','الرصيد الافتتاحي':'Opening balance','اسم التصنيف':'Category name','رمز العملة (مثل EUR)':'Currency code (e.g. EUR)','اسم العملة':'Currency name','السعر مقابل الدينار':'Rate in IQD',
 'لا يمكن حذف حساب عليه حركات.':'Cannot delete an account that has activity.','حذف هذا العنصر؟':'Delete this item?','لا يمكن حذف عملة مستخدمة في حساب.':'Cannot delete a currency used by an account.','تم تغيير كلمة المرور ✓':'Password changed ✓','سعر الصرف الجديد مقابل الدينار':'New rate in IQD','حذف بيانات هذا الهاتف':'Erase data on this phone','سيُحذف كل ما على هذا الهاتف (بياناتك في الحاسوب وDrive لا تتأثر). متابعة؟':'Everything on this phone will be erased (desktop and Drive data are not affected). Continue?',
 'أدخل الاسم':'Enter a name','أدخل رمزاً من 3 أحرف':'Enter a 3-letter code','أدخل سعراً صحيحاً':'Enter a valid rate','العملة موجودة':'Currency already exists','كلمة المرور الحالية غير صحيحة':'Current password is wrong','الصندوق النقدي':'Cash box','رصيد افتتاحي':'Opening balance',
 'إيجارات':'Rents','مبيعات':'Sales','راتب':'Salary','إيرادات أخرى':'Other income','مصاريف شهرية':'Monthly expenses','مصاريف العمل':'Business expenses','فواتير':'Bills','وقود ونقل':'Fuel and transport','مصاريف شخصية':'Personal expenses','مصاريف أخرى':'Other expenses'};
