@@ -56,7 +56,7 @@ button:active{transform:scale(.975)}
 <div id="app"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const CLIENT_ID='669313155127-7cr0fpl2j50i4kdhlaqjquiabt60g2o4.apps.googleusercontent.com ';
+let CLIENT_ID=localStorage.getItem('afs_google_client_id')||'PUT_YOUR_CLIENT_ID.apps.googleusercontent.com';
 const SHARED_NAME='AFS_Data.afs',NEW_FILE='AFS_Mobile_New.json';
 const COLS=['users','currencies','transactions','banks','assets','categories','deals','templates','settings','places','closings','plans','invoices','reports'];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -226,7 +226,7 @@ function initHomeCarousel(){
  const track=$('#heroTrack'),dots=[...document.querySelectorAll('.hero-dot')],wrap=$('#homeHero');
  if(!track||!dots.length)return;
  let index=0,startX=0,delta=0;
- const go=i=>{index=(i+dots.length)%dots.length;track.style.transform=`translateX(${index*100}%)`;dots.forEach((d,n)=>d.classList.toggle('on',n===index))};
+ const go=i=>{index=(i+dots.length)%dots.length;track.style.transform=`translateX(-${index*100}%)`;dots.forEach((d,n)=>d.classList.toggle('on',n===index))};
  const stop=()=>clearInterval(heroTimer),start=()=>{stop();heroTimer=setInterval(()=>go(index+1),5200)};
  dots.forEach((d,i)=>d.onclick=()=>{go(i);start()});
  wrap.addEventListener('touchstart',e=>{startX=e.touches[0].clientX;delta=0;stop()},{passive:true});
@@ -261,12 +261,13 @@ function entryForm(id){const old=id&&get('transactions',id),accs=all('banks');if
   if(kind==='transfer'){const to=q('#to').value,b=get('banks',to);if(to===aid)return e('اختر حسابين مختلفين');const at=b.currency===a.currency?amount:parseFloat(q('#at').value);if(!(at>0))return e('أدخل المبلغ المستلم');Object.assign(rec,{to_account_id:to,category_id:null,amount_to:at})}
   else{rec.category_id=q('#ct').value;rec.to_account_id=null;delete rec.amount_to}
   if(date>today()){rec.pending=true;delete rec.confirmed}else if(!rec.pending)rec.pending=false;put('transactions',rec,id);o.remove();shell()}}
-function set(){const en=S.lang==='en';V(`<h1>الإعدادات</h1>${bannerSettings()}<div class="card"><div class="mu">المستخدم</div><b>${esc(user.username)}</b><br><span class="mu">${syncInfo()}</span><p class="err" id="e"></p><button class="p" id="sy">مزامنة مع Google Drive</button></div>
+function set(){const en=S.lang==='en';V(`<h1>الإعدادات</h1>${bannerSettings()}<div class="card"><b>إعداد Google Drive</b><p class="mu">أدخل OAuth Client ID الخاص بتطبيقك من Google Cloud. لا يمكن إنشاء هذا المعرّف تلقائياً.</p><input id="googleClientId" dir="ltr" placeholder="xxxx.apps.googleusercontent.com" value="${esc(CLIENT_ID.startsWith('PUT')?'':CLIENT_ID)}"><button class="w" id="saveGoogleClient">حفظ Google Client ID</button><p class="mu">يجب أن يكون نوع OAuth هو Web application وأن يتضمن نطاق موقع التطبيق ضمن Authorized JavaScript origins.</p></div><div class="card"><div class="mu">المستخدم</div><b>${esc(user.username)}</b><br><span class="mu">${syncInfo()}</span><p class="err" id="e"></p><button class="p" id="sy">مزامنة مع Google Drive</button></div>
 <div class="card"><b>ملف المزامنة</b><br><span class="mu">${esc((S.backup&&S.adv)?S.backup.name:S.syncName||SHARED_NAME)} ${S.fileId||S.backup?'✓':''}</span><label class="row" style="margin-top:8px"><span class="mu">وصول كامل إلى Drive (متقدم)</span><input type="checkbox" id="adv" style="width:auto" ${S.adv?'checked':''}></label>${S.adv?'<button class="w" id="bk">اختيار ملف من Drive</button>':''}</div>
 <div class="card"><b>إدارة البيانات</b>${[['accounts','الحسابات'],['categories','التصنيفات'],['currencies','العملات وأسعار الصرف']].map(([k,n])=>`<button class="w" data-m="${k}">${n}</button>`).join('')}</div>
 <div class="card"><b>التفضيلات</b><div class="seg" style="margin-top:6px"><button data-l="ar" class="${en?'':'on'}">العربية</button><button data-l="en" class="${en?'on':''}">English</button></div><button class="w" id="pw">تغيير كلمة المرور</button></div>
 <div class="card"><b>نقل البيانات</b><button class="w" id="ex">تصدير ملف البيانات (.afs)</button><label class="mu">استيراد ودمج ملف .afs</label><input id="im" type="file"></div>
 <div class="card"><button class="w" id="lo">تسجيل الخروج</button><button class="w er" id="wp">حذف بيانات هذا الهاتف</button></div>${notifCard()}<p class="mu ct">AFS Accountant — نسخة الموبايل 1.4 · بدون فواتير</p>`);bindNotif();
+ $('#saveGoogleClient').onclick=()=>{const v=$('#googleClientId').value.trim();if(!v.endsWith('.apps.googleusercontent.com'))return alert('أدخل Google OAuth Client ID صحيحاً.');CLIENT_ID=v;localStorage.setItem('afs_google_client_id',v);token=null;alert('تم حفظ Google Client ID. أعد محاولة المزامنة.');};
  $('#sy').onclick=async()=>{$('#e').textContent='جارٍ المزامنة…';try{await sync();set();$('#e').textContent='تمت المزامنة ✓';$('#e').style.color='var(--ok)'}catch(x){$('#e').style.color='';$('#e').textContent=explain(x.message)}};
  document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>manage(b.dataset.m));document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.lang=b.dataset.l;save();applyLang();shell()});
  document.querySelectorAll('[data-banner]').forEach(b=>b.onchange=async()=>{
