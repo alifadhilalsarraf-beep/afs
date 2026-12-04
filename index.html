@@ -26,13 +26,37 @@ button.p{background:var(--pr);color:#fff;border:none;width:100%;margin-top:6px}b
 .fab{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom));left:16px;width:54px;height:54px;border-radius:50%;background:var(--pr);color:#fff;border:none;font-size:28px;box-shadow:0 2px 8px #0004}
 .ov{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;z-index:5}.sh{background:var(--bg);width:100%;max-width:560px;margin:auto;border-radius:16px 16px 0 0;padding:14px;max-height:92vh;overflow:auto}
 [dir=ltr] .fab{left:auto;right:16px}.chip{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:7px 10px;border-radius:8px;background:var(--card);border:1px solid var(--bd);margin-bottom:8px;cursor:pointer}.kpi{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}.kpi .card{margin:0}.bell{cursor:pointer}.lv-danger{border-inline-start:3px solid var(--er)}.lv-warn{border-inline-start:3px solid var(--wa)}.lv-info{border-inline-start:3px solid var(--pr)}.lv-good{border-inline-start:3px solid var(--ok)}.ct{text-align:center;margin-top:40px}.err{color:var(--er);min-height:18px;font-size:13px}.lk{background:none;border:none;color:var(--pr);width:100%;margin-top:6px}
+
+/* Mobile polish + interactive dashboard carousel */
+html,body{touch-action:manipulation}\nbutton,.chip,.card,[data-t],[data-s]{-webkit-tap-highlight-color:transparent}
+button{transition:transform .16s ease,box-shadow .16s ease,background-color .16s ease}
+button:active{transform:scale(.975)}
+.card{box-shadow:0 2px 10px #00000008}
+.hero-wrap{position:relative;overflow:hidden;border-radius:18px;margin:4px 0 12px;touch-action:pan-y}
+.hero-track{display:flex;direction:ltr;transition:transform .55s cubic-bezier(.22,.8,.25,1);will-change:transform}
+.hero-slide{min-width:100%;min-height:142px;padding:19px 18px 30px;border-radius:18px;color:#fff;position:relative;overflow:hidden;display:flex;flex-direction:column;justify-content:space-between;background:linear-gradient(125deg,#0b5948,#159b78)}
+.hero-slide:nth-child(2){background:linear-gradient(125deg,#263d68,#477fbd)}
+.hero-slide:nth-child(3){background:linear-gradient(125deg,#68431e,#c18a3d)}
+.hero-slide:after{content:"";position:absolute;width:170px;height:170px;border:1px solid #ffffff30;border-radius:50%;inset:auto -38px -100px auto;box-shadow:0 0 0 18px #ffffff0d,0 0 0 38px #ffffff0a}
+.hero-kicker{font-size:11px;letter-spacing:.08em;opacity:.82}
+.hero-title{font-size:20px;font-weight:750;line-height:1.35;max-width:85%}
+.hero-sub{font-size:12px;opacity:.86;margin-top:5px}
+.hero-action{align-self:flex-start;border:1px solid #ffffff80;background:#ffffff18;color:#fff;border-radius:999px;padding:6px 13px;font-size:12px;margin-top:10px}
+.hero-dots{display:flex;justify-content:center;gap:6px;position:absolute;bottom:9px;left:0;right:0;direction:ltr}
+.hero-dot{width:6px;height:6px;border:0;padding:0;border-radius:9px;background:#ffffff70;min-width:6px}
+.hero-dot.on{width:19px;background:#fff}
+.home-shortcuts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+.home-shortcut{border:1px solid var(--bd);background:var(--card);border-radius:13px;padding:12px 6px;text-align:center;font-size:12px}
+.home-shortcut span{display:block;font-size:21px;margin-bottom:4px}
+@media(prefers-reduced-motion:reduce){.hero-track,button{transition:none!important}}
+
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const CLIENT_ID='669313155127-7cr0fpl2j50i4kdhlaqjquiabt60g2o4.apps.googleusercontent.com';
+const CLIENT_ID='PUT_YOUR_CLIENT_ID.apps.googleusercontent.com';
 const SHARED_NAME='AFS_Data.afs',NEW_FILE='AFS_Mobile_New.json';
 const COLS=['users','currencies','transactions','banks','assets','categories','deals','templates','settings','places','closings','plans','invoices','reports'];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -164,7 +188,19 @@ function chart6(){const ym=today().slice(0,7);const L=[];let y=ym;for(let i=0;i<
 function home(){const c=capital(),T=today(),ym=T.slice(0,7),m=month(ym),pm=month(prevYm(ym)),td=month(T),A=alerts().filter(a=>!(S.read||[]).includes(a.key));
  const pend=all('transactions').filter(t=>t.pending&&t.date<=T),last=all('transactions').filter(t=>!t.pending).sort((a,b)=>(b.created_at||0)-(a.created_at||0)),l0=last[0];
  const top=Object.fromEntries(Object.entries(m.cat).sort((a,b)=>b[1]-a[1]).slice(0,5)),k=(t,v,cl,h)=>`<div class="card"><div class="mu">${t}</div><b class="${cl} num" style="font-size:17px">${v}</b><div class="mu">${h||''}</div></div>`;
- V(`<div class="card"><div class="mu">رأس المال (د.ع)</div><div class="big num">${fmt(c.total)}</div><div class="mu">حسابات ${fmt(c.ac)} · أصول ${fmt(c.as)} · صفقات ${fmt(c.dl)}</div></div>
+ V(`<section class="hero-wrap" id="homeHero" aria-label="لوحة المعلومات">
+ <div class="hero-track" id="heroTrack">
+  <article class="hero-slide"><div><div class="hero-kicker">AFS ACCOUNTANT · SMART FINANCE</div><div class="hero-title">إدارة مالية أوضح… وقرارات أذكى</div><div class="hero-sub">تابع رأس المال وحركة حساباتك من مكان واحد</div></div><button class="hero-action" data-hero="acc">عرض الحسابات ←</button></article>
+  <article class="hero-slide"><div><div class="hero-kicker">YOUR FINANCIAL OVERVIEW</div><div class="hero-title">كل أرقامك أمامك بصورة مبسطة</div><div class="hero-sub">راجع الإيرادات والمصروفات والتقارير بسهولة</div></div><button class="hero-action" data-hero="rep">استعراض التقارير ←</button></article>
+  <article class="hero-slide"><div><div class="hero-kicker">STAY IN CONTROL</div><div class="hero-title">سجّل معاملاتك أولاً بأول</div><div class="hero-sub">أضف قيداً جديداً واحتفظ ببياناتك متزامنة</div></div><button class="hero-action" data-hero="add">إضافة قيد جديد +</button></article>
+ </div><div class="hero-dots" id="heroDots"><button class="hero-dot on" aria-label="1"></button><button class="hero-dot" aria-label="2"></button><button class="hero-dot" aria-label="3"></button></div>
+</section>
+<div class="home-shortcuts">
+ <button class="home-shortcut" data-shortcut="add"><span>＋</span>قيد جديد</button>
+ <button class="home-shortcut" data-shortcut="acc"><span>▤</span>الحسابات</button>
+ <button class="home-shortcut" data-shortcut="rep"><span>▥</span>التقارير</button>
+</div>
+<div class="card"><div class="mu">رأس المال (د.ع)</div><div class="big num">${fmt(c.total)}</div><div class="mu">حسابات ${fmt(c.ac)} · أصول ${fmt(c.as)} · صفقات ${fmt(c.dl)}</div></div>
 <div class="kpi">${k('إيرادات الشهر',fmt(m.i),'ok',pctTxt(m.i,pm.i))}${k('مصروفات الشهر',fmt(m.e),'er',pctTxt(m.e,pm.e))}${k('صافي الشهر',fmt(m.i-m.e),m.i-m.e<0?'er':'ok','الشهر السابق '+fmt(pm.i-pm.e))}${k('اليوم',fmt(td.i-td.e),td.i-td.e<0?'er':'ok','داخل '+fmt(td.i)+' · خارج '+fmt(td.e))}</div>
 ${l0?`<div class="card mu">آخر إدخال بواسطة <b>${esc(l0.user||'؟')}</b> · ${l0.created_at?ago(l0.created_at):l0.date} · ${esc(l0.description||catName(l0.category_id)||'')} ${fmt(l0.amount,l0.currency)}</div>`:''}
 ${A.length?`<div class="card"><b>التنبيهات (${A.length})</b>${A.slice(0,4).map(a=>`<div class="card lv-${a.level}" style="margin:6px 0 0;padding:8px"><b>${esc(a.title)}</b><br><span class="mu">${esc(a.text)}</span></div>`).join('')}</div>`:''}
@@ -173,7 +209,24 @@ ${pend.length?`<div class="card"><b class="wa">بانتظار الموافقة (
 ${Object.keys(top).length?`<div class="card"><b>المصروفات حسب التصنيف</b>${bars(top,m.e)}</div>`:''}
 <div class="card"><b>الحسابات</b>${c.accs.map(a=>`<div class="row" style="padding:4px 0"><span>${esc(a.name)}</span><span class="num">${fmt(bal(a,c.mv),a.currency)} ${a.currency}</span></div>`).join('')||'<p class="mu">لا توجد حسابات.</p>'}</div>
 <div class="card"><b>آخر القيود</b>${last.slice(0,6).map(txRow).join('')||'<p class="mu">لا توجد قيود بعد.</p>'}</div>`);
- document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const t={...get('transactions',b.dataset.a),pending:false,confirmed:true,confirmed_by:user.username};put('transactions',t);home()});bindRows()}
+ document.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const t={...get('transactions',b.dataset.a),pending:false,confirmed:true,confirmed_by:user.username};put('transactions',t);home()});
+ document.querySelectorAll('[data-hero],[data-shortcut]').forEach(b=>b.onclick=()=>{const k=b.dataset.hero||b.dataset.shortcut;if(k==='add')entryForm();else{tab=k;shell()}});
+ initHomeCarousel();bindRows()}
+
+let heroTimer=null;
+function initHomeCarousel(){
+ const track=$('#heroTrack'),dots=[...document.querySelectorAll('.hero-dot')],wrap=$('#homeHero');
+ if(!track||!dots.length)return;
+ let index=0,startX=0,delta=0;
+ const go=i=>{index=(i+dots.length)%dots.length;track.style.transform=`translateX(${index*100}%)`;dots.forEach((d,n)=>d.classList.toggle('on',n===index))};
+ const stop=()=>clearInterval(heroTimer),start=()=>{stop();heroTimer=setInterval(()=>go(index+1),5200)};
+ dots.forEach((d,i)=>d.onclick=()=>{go(i);start()});
+ wrap.addEventListener('touchstart',e=>{startX=e.touches[0].clientX;delta=0;stop()},{passive:true});
+ wrap.addEventListener('touchmove',e=>{delta=e.touches[0].clientX-startX},{passive:true});
+ wrap.addEventListener('touchend',()=>{if(Math.abs(delta)>35)go(index+(delta<0?1:-1));start()},{passive:true});
+ start();
+}
+
 const txRow=t=>{const s=t.kind==='income'?'+':t.kind==='expense'?'−':'⇄',cl=t.kind==='income'?'ok':t.kind==='expense'?'er':'';
  return`<div class="row" data-t="${t.id}" style="padding:9px 0;border-top:1px solid var(--bd)"><span>${esc(t.description||catName(t.category_id)||(t.kind==='transfer'?'تحويل':''))}<br><span class="mu">${t.date} · ${esc(accName(t.account_id))}${t.user?' · <b>'+esc(t.user)+'</b>':''}${t.pending?' · <span class="wa">مجدول</span>':''}${locked(t.date)?' 🔒':''}</span></span><b class="${cl} num">${s}${fmt(t.amount,t.currency)}</b></div>`};
 const bindRows=()=>document.querySelectorAll('[data-t]').forEach(r=>r.onclick=()=>rowSheet(r.dataset.t));
@@ -298,7 +351,7 @@ function bindNotif(){const st=()=>S.notif=ntS(),sv=()=>{save();checkAlerts()};$(
  $('#nt_low').onchange=e=>{S.notif=st();S.notif.low=+e.target.value||0;sv()};$('#nt_big').onchange=e=>{S.notif=st();S.notif.big=+e.target.value||0;sv()};
  $('#nt_sys').onclick=async()=>{if(!window.Notification)return alert('هذا المتصفح لا يدعم الإشعارات. على الآيفون ثبّت التطبيق على الشاشة الرئيسية أولاً.');const r=await Notification.requestPermission();S.notif=st();S.notif.sys=r==='granted';save();set()}}
 /* ---- language ---- */
-const EN={'آخر 6 أشهر':'Last 6 months','التنبيهات':'Alerts','الإشعارات':'Notifications','تفعيل الإشعارات':'Enable notifications','تعليم الكل كمقروء':'Mark all as read','لا توجد إشعارات جديدة.':'No new notifications.','تفعيل إشعارات النظام':'Enable system notifications','إشعارات النظام: مفعّلة ✓':'System notifications: on ✓',
+const EN={'آخر 6 أشهر':'Last 6 months','إدارة مالية أوضح… وقرارات أذكى':'Clearer finances… smarter decisions','تابع رأس المال وحركة حساباتك من مكان واحد':'Track your capital and account activity in one place','عرض الحسابات ←':'View accounts ←','كل أرقامك أمامك بصورة مبسطة':'Your numbers, clearly presented','راجع الإيرادات والمصروفات والتقارير بسهولة':'Review income, expenses and reports with ease','استعراض التقارير ←':'View reports ←','سجّل معاملاتك أولاً بأول':'Record transactions as you go','أضف قيداً جديداً واحتفظ ببياناتك متزامنة':'Add a new entry and keep your data synced','إضافة قيد جديد +':'Add new entry +','التنبيهات':'Alerts','الإشعارات':'Notifications','تفعيل الإشعارات':'Enable notifications','تعليم الكل كمقروء':'Mark all as read','لا توجد إشعارات جديدة.':'No new notifications.','تفعيل إشعارات النظام':'Enable system notifications','إشعارات النظام: مفعّلة ✓':'System notifications: on ✓',
 'قيود مستحقة أو متأخرة':'Items due or late','رصيد حساب منخفض':'Low account balance','قيد بمبلغ كبير':'Large entry','قيود أدخلها مستخدمون آخرون':'Entries by other users','مشاكل المزامنة':'Sync problems','الإنفاق أسرع من الشهر السابق':'Spending faster than last month','ملخص اليوم مساءً':'Evening summary','رصيد منخفض أقل من (د.ع)':'Low balance below (IQD)','قيد كبير من (د.ع)':'Large entry from (IQD)',
 'تعمل الإشعارات عند فتح التطبيق أو أثناء استخدامه. التنبيه الفوري والمتواصل يأتي من برنامج الحاسوب.':'Notifications work while the app is open. Continuous alerts come from the desktop program.','مشكلة في المزامنة':'Sync problem','لم تتم المزامنة منذ فترة':'Not synced for a while','الإنفاق أعلى من الشهر السابق':'Spending is higher than last month','ملخص اليوم':'Today’s summary','اليوم':'Today','صافي الشهر':'Net this month','قيد متأخر':'late item(s)','قيد مستحق اليوم':'item(s) due today','الآن':'now','قبل':'ago',
 'هذا المتصفح لا يدعم الإشعارات. على الآيفون ثبّت التطبيق على الشاشة الرئيسية أولاً.':'This browser does not support notifications. On iPhone, add the app to the Home Screen first.','ملف المزامنة':'Sync file','وصول كامل إلى Drive (متقدم)':'Full Drive access (advanced)','هذا المستخدم غير مسموح له باستخدام الهاتف.':'This user is not allowed to use the phone.','ليس لديك صلاحية لهذا الإجراء':'You do not have permission for this action',
@@ -310,7 +363,7 @@ const EN={'آخر 6 أشهر':'Last 6 months','التنبيهات':'Alerts','ا�
 'لم يُضبط Google Client ID بعد (راجع دليل التشغيل).':'Google Client ID is not set yet.','تعذّر تحميل خدمة Google. تحقق من الإنترنت.':'Could not load Google. Check your connection.','فشل الدخول':'Sign-in failed','أُلغي الدخول':'Sign-in cancelled',
 'حساب جديد':'New account','ربط بحساب الحاسوب':'Link to desktop account','اسم المستخدم':'Username','كلمة المرور':'Password','تأكيد كلمة المرور':'Confirm password','ملف البيانات (.afs) المُصدَّر من الحاسوب':'Data file (.afs) exported from the desktop','إنشاء الحساب':'Create account','دخول ومزامنة':'Sign in and sync','لدي حساب في الحاسوب — ربط':'I have a desktop account — link it','لا أملك ملفاً: إنشاء حساب جديد غير مرتبط':'No file: create a new unlinked account','رجوع':'Back','جارٍ العمل…':'Working…',
 'أدخل اسم المستخدم وكلمة المرور':'Enter username and password','كلمتا المرور غير متطابقتين':'Passwords do not match','اختر ملف البيانات (.afs)':'Choose the data file (.afs)','الملف غير صالح':'Invalid file','هذا ليس ملف AFS Accountant':'This is not an AFS Accountant file','اسم المستخدم أو كلمة المرور غير صحيحة':'Wrong username or password','تسجيل الدخول':'Sign in','دخول':'Sign in',
-'الرئيسية':'Home','القيود':'Entries','الحسابات':'Accounts','الإعدادات':'Settings','رأس المال (د.ع)':'Capital (IQD)','إيرادات الشهر':'Income this month','مصروفات الشهر':'Expenses this month','آخر القيود':'Recent entries','لا توجد قيود بعد.':'No entries yet.','لا توجد قيود.':'No entries.','لا توجد حسابات.':'No accounts.','موافقة':'Approve','تحويل':'Transfer','قيد':'Entry','تعديل':'Edit','حذف':'Delete',
+'قيد جديد':'New entry','الحسابات':'Accounts','التقارير':'Reports','الرئيسية':'Home','القيود':'Entries','الحسابات':'Accounts','الإعدادات':'Settings','رأس المال (د.ع)':'Capital (IQD)','إيرادات الشهر':'Income this month','مصروفات الشهر':'Expenses this month','آخر القيود':'Recent entries','لا توجد قيود بعد.':'No entries yet.','لا توجد قيود.':'No entries.','لا توجد حسابات.':'No accounts.','موافقة':'Approve','تحويل':'Transfer','قيد':'Entry','تعديل':'Edit','حذف':'Delete',
 'هذه الفترة مغلقة ولا يمكن تعديلها.':'This period is closed and cannot be edited.','حذف هذا القيد؟':'Delete this entry?','تعديل قيد':'Edit entry','قيد جديد':'New entry','مصروف':'Expense','إيراد':'Income','المبلغ':'Amount','المبلغ المستلم (إن اختلفت العملة)':'Amount received (if currency differs)','الوصف':'Description','حفظ':'Save','أضف حساباً من الإعدادات أولاً.':'Add an account in Settings first.',
 'أدخل مبلغاً صحيحاً':'Enter a valid amount','اختر التاريخ':'Choose a date','هذه الفترة مغلقة ولا يمكن إضافة قيود فيها.':'This period is closed; entries cannot be added.','اختر حسابين مختلفين':'Choose two different accounts','أدخل المبلغ المستلم':'Enter the amount received',
 'المستخدم':'User','لم تتم مزامنة بعد':'Not synced yet','مزامنة مع Google Drive':'Sync with Google Drive','جارٍ المزامنة…':'Syncing…','تمت المزامنة ✓':'Synced ✓','نقل البيانات':'Data transfer','تصدير ملف البيانات (.afs)':'Export data file (.afs)','استيراد ودمج ملف .afs':'Import and merge a .afs file','تسجيل الخروج':'Sign out','AFS Accountant — نسخة الموبايل 1.4 · بدون فواتير':'AFS Accountant — Mobile 1.4 · no invoices',
@@ -319,13 +372,36 @@ const EN={'آخر 6 أشهر':'Last 6 months','التنبيهات':'Alerts','ا�
 'أدخل الاسم':'Enter a name','أدخل رمزاً من 3 أحرف':'Enter a 3-letter code','أدخل سعراً صحيحاً':'Enter a valid rate','العملة موجودة':'Currency already exists','كلمة المرور الحالية غير صحيحة':'Current password is wrong','الصندوق النقدي':'Cash box','رصيد افتتاحي':'Opening balance',
 'إيجارات':'Rents','مبيعات':'Sales','راتب':'Salary','إيرادات أخرى':'Other income','مصاريف شهرية':'Monthly expenses','مصاريف العمل':'Business expenses','فواتير':'Bills','وقود ونقل':'Fuel and transport','مصاريف شخصية':'Personal expenses','مصاريف أخرى':'Other expenses'};
 const SUB=[['آخر إدخال بواسطة','Last entry by'],['قيد متأخر','late'],['قيد مستحق اليوم','due today'],['رصيد منخفض: ','Low balance: '],['قيد كبير بواسطة','Large entry by'],['حسابات ','Accounts '],['داخل ','In '],[' · خارج ',' · out '],['الشهر السابق ','Last month '],['قيد جديد بواسطة','new entries by'],['إيرادات ','Income '],['مصروفات ','Expenses '],['هذا الشهر حتى الآن','This month so far'],['الرصيد ','Balance '],['قبل ','ago '],[' دقيقة',' min'],[' ساعة',' h'],[' يوم',' d'],['جُلب ','Pulled '],['أُرسل','Sent'],['عرض فقط','View only'],['إدخال','Entry'],['حسابات ','Accounts '],['أصول ','Assets '],['صفقات ','Deals '],['مجدول','Scheduled'],['آخر مزامنة: ','Last sync: '],['بانتظار الموافقة','Pending approval'],['تم دمج ','Merged '],[' سجل',' records']];
-const tr=s=>{if(S?.lang!=='en'||!/[\u0600-\u06FF]/.test(s))return s;const k=s.trim();if(EN[k])return s.replace(k,EN[k]);if(k.startsWith('⚠ ')&&EN[k.slice(2)])return s.replace(k.slice(2),EN[k.slice(2)]);let r=s;for(const[a,b]of SUB)r=r.split(a).join(b);return r};
-const _al=alert.bind(window),_cf=confirm.bind(window),_pr=prompt.bind(window);window.alert=m=>_al(tr(m));window.confirm=m=>_cf(tr(m));window.prompt=(m,d)=>_pr(tr(m),d);
+const tr=s=>{
+ if(S?.lang!=='en'||!/[\u0600-\u06FF]/.test(s))return s;
+ const k=s.trim();
+ if(EN[k])return s.replace(k,EN[k]);
+ if(k.startsWith('⚠ ')&&EN[k.slice(2)])return s.replace(k.slice(2),EN[k.slice(2)]);
+ let r=s;for(const[a,b]of SUB)r=r.split(a).join(b);return r
+};
+const originalText=new WeakMap(),originalPlaceholders=new WeakMap();
+const _al=alert.bind(window),_cf=confirm.bind(window),_pr=prompt.bind(window);
+window.alert=m=>_al(tr(m));window.confirm=m=>_cf(tr(m));window.prompt=(m,d)=>_pr(tr(m),d);
 function applyLang(){document.documentElement.lang=S.lang;document.documentElement.dir=S.lang==='en'?'ltr':'rtl';trNode(document.body)}
 function toggleLang(back){S.lang=S.lang==='en'?'ar':'en';save();applyLang();back()}
-function trNode(n){if(n.nodeType===3){const v=tr(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;return}if(n.nodeType!==1)return;
- [n,...n.querySelectorAll('[placeholder]')].forEach(e=>{const p=e.getAttribute&&e.getAttribute('placeholder');if(p){const v=tr(p);if(v!==p)e.setAttribute('placeholder',v)}});
- const w=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);let x;while(x=w.nextNode()){const v=tr(x.nodeValue);if(v!==x.nodeValue)x.nodeValue=v}}
+function trNode(n){
+ if(n.nodeType===3){
+  if(!originalText.has(n))originalText.set(n,n.nodeValue);
+  const base=originalText.get(n),v=S?.lang==='en'?tr(base):base;
+  if(v!==n.nodeValue)n.nodeValue=v;return
+ }
+ if(n.nodeType!==1)return;
+ [n,...n.querySelectorAll('[placeholder]')].forEach(e=>{
+  const p=e.getAttribute&&e.getAttribute('placeholder');
+  if(p!==null&&p!==undefined){
+   if(!originalPlaceholders.has(e))originalPlaceholders.set(e,p);
+   const base=originalPlaceholders.get(e),v=S?.lang==='en'?tr(base):base;
+   if(v!==p)e.setAttribute('placeholder',v)
+  }
+ });
+ const w=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);let x;
+ while(x=w.nextNode())trNode(x)
+}
 new MutationObserver(ms=>{for(const m of ms){if(m.type==='characterData')trNode(m.target);m.addedNodes.forEach(trNode)}}).observe(document.body,{childList:true,subtree:true,characterData:true});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user&&canAuto()&&Date.now()-(S.lastSync||0)>3e4)syncAuto()});
 setInterval(()=>{if(!document.hidden&&user&&canAuto()&&!syncing&&Date.now()-(S.lastSync||0)>6e4)syncAuto()},3e4);
