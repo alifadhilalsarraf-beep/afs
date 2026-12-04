@@ -25,15 +25,15 @@ button.p{background:var(--pr);color:#fff;border:none;width:100%;margin-top:6px}b
 .tabs button{flex:1;border:none;border-radius:0;background:none;padding:12px 2px;font-size:12px;color:var(--mu)}.tabs .on{color:var(--pr);font-weight:600}
 .fab{position:fixed;bottom:calc(70px + env(safe-area-inset-bottom));left:16px;width:54px;height:54px;border-radius:50%;background:var(--pr);color:#fff;border:none;font-size:28px;box-shadow:0 2px 8px #0004}
 .ov{position:fixed;inset:0;background:#0007;display:flex;align-items:flex-end;z-index:5}.sh{background:var(--bg);width:100%;max-width:560px;margin:auto;border-radius:16px 16px 0 0;padding:14px;max-height:92vh;overflow:auto}
-[dir=ltr] .fab{left:auto;right:16px}.ct{text-align:center;margin-top:40px}.err{color:var(--er);min-height:18px;font-size:13px}.lk{background:none;border:none;color:var(--pr);width:100%;margin-top:6px}
+[dir=ltr] .fab{left:auto;right:16px}.chip{display:flex;justify-content:space-between;gap:8px;font-size:12px;padding:7px 10px;border-radius:8px;background:var(--card);border:1px solid var(--bd);margin-bottom:8px;cursor:pointer}.ct{text-align:center;margin-top:40px}.err{color:var(--er);min-height:18px;font-size:13px}.lk{background:none;border:none;color:var(--pr);width:100%;margin-top:6px}
 </style>
 </head>
 <body>
 <div id="app"></div>
 <script src="https://accounts.google.com/gsi/client" async defer></script>
 <script>
-const CLIENT_ID='669313155127-7cr0fpl2j50i4kdhlaqjquiabt60g2o4.apps.googleusercontent.com';
-const LINKED_FILE='AFS_Mobile_Sync.json',NEW_FILE='AFS_Mobile_New.json';
+const CLIENT_ID='PUT_YOUR_CLIENT_ID.apps.googleusercontent.com';
+const SHARED_NAME='AFS_Data.afs',NEW_FILE='AFS_Mobile_New.json';
 const COLS=['users','currencies','transactions','banks','assets','categories','deals','templates','settings','places','closings','plans','invoices','reports'];
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const now=()=>Date.now()/1000,uid=()=>crypto.randomUUID().replace(/-/g,'');
@@ -45,8 +45,12 @@ const kvGet=async k=>{const d=await idb();return new Promise(r=>{const q=d.trans
 const save=async()=>{const d=await idb();d.transaction('kv','readwrite').objectStore('kv').put(S,'state')};
 const all=c=>Object.values(S.data[c]||{}).filter(r=>!r.deleted);
 const get=(c,id)=>(S.data[c]||{})[id];
-const put=(c,rec,rid)=>{rid=rid||rec.id||uid();rec.id=rid;rec.updated_at=now();rec.updated_by=S.device;rec.deleted=false;rec.created_at??=rec.updated_at;(S.data[c]??={})[rid]=rec;save();return rec};
-const del=(c,id)=>{const r=get(c,id);if(r){r.deleted=true;r.updated_at=now();r.updated_by=S.device;save()}};
+const isAdm=u=>!u||!u.role||u.role==='admin',lvl=u=>isAdm(u)?'full':(u.level||'full'),mobOK=u=>isAdm(u)||u.mobile!==false;
+const can=(c,old)=>{if(!user)return true;const l=lvl(user);if(l==='full'||['settings','closings','reports'].includes(c))return true;return l==='entry'&&c==='transactions'&&(!old||(old.user||'').toLowerCase()===user.username.toLowerCase())};
+const NOPERM='ليس لديك صلاحية لهذا الإجراء';let dirty=false,pushT=null;
+function touched(){if(!user)return;dirty=true;clearTimeout(pushT);pushT=setTimeout(()=>{if(user&&canAuto())syncAuto()},4000)}
+const put=(c,rec,rid)=>{rid=rid||rec.id||uid();if(!can(c,(S.data[c]||{})[rid]))throw new Error(NOPERM);rec.id=rid;rec.updated_at=now();rec.updated_by=S.device;rec.deleted=false;rec.created_at??=rec.updated_at;(S.data[c]??={})[rid]=rec;save();touched();return rec};
+const del=(c,id)=>{const r=get(c,id);if(r){if(!can(c,r))throw new Error(NOPERM);r.deleted=true;r.updated_at=now();r.updated_by=S.device;save();touched()}};
 const rate=c=>c==='IQD'?1:+((get('currencies',c)||{}).rate||0);
 const base=(a,c,r)=>+a*(r??rate(c));
 function merge(inc){let n=0;for(const c of new Set([...COLS,...Object.keys(inc)])){const m=S.data[c]??={};for(const[id,r]of Object.entries(inc[c]||{})){const x=m[id];if(!x||(r.updated_at||0)>(x.updated_at||0)){m[id]=r;n++}}}save();return n}
@@ -83,23 +87,44 @@ function capital(){const mv=movements(),accs=all('banks');const ac=accs.reduce((
 function month(ym){let i=0,e=0;const cat={};for(const t of all('transactions')){if(t.pending||!(t.date||'').startsWith(ym))continue;const v=base(t.amount,t.currency,+t.rate||undefined);
  if(t.kind==='income')i+=v;else if(t.kind==='expense'){e+=v;cat[t.category_id]=(cat[t.category_id]||0)+v}}return{i,e,cat}}
 /* ---- Google Drive ---- */
+const SC_FILE='https://www.googleapis.com/auth/drive.file',SC_FULL='https://www.googleapis.com/auth/drive',SC_MAIL='https://www.googleapis.com/auth/userinfo.email';
+let tokExp=0,syncing=false,syncState='idle',syncMsg='';
+const scope=()=>(S.adv?SC_FULL:SC_FILE)+' '+SC_MAIL,tokOk=()=>token&&Date.now()<tokExp-6e4,canAuto=()=>!!(S.fileId||S.lastSync);
+const HINTS=[['accessNotConfigured','فعّل Google Drive API في مشروعك (APIs and Services ← Library).'],['SCOPE_INSUFFICIENT','لم تُمنح صلاحية Drive. أعد الدخول وأشّر مربع Drive في شاشة الموافقة.'],['insufficientPermissions','لم تُمنح صلاحية Drive. أعد الدخول وأشّر مربع Drive.'],['appNotAuthorizedToFile','هذا الملف لم ينشئه التطبيق. من الحاسوب استخدم «ربط تلقائي» بنفس Client ID، أو فعّل الوصول الكامل (متقدم).'],['storageQuotaExceeded','مساحة Google Drive ممتلئة.'],['ateLimit','طلبات كثيرة إلى Google. جرّب بعد قليل.'],['Drive 404','لم يُعثر على الملف المشترك في Drive.'],['Drive 401','انتهت جلسة Google. اضغط للمزامنة وسجّل الدخول من جديد.'],['popup','تعذّر فتح نافذة Google. اضغط شريط المزامنة في الأعلى.'],['access_denied','أُلغي الدخول بحساب Google.'],['Failed to fetch','لا يوجد اتصال بالإنترنت.'],['تغيّر الملف','تغيّر الملف أثناء المزامنة، أعد المحاولة.']];
+const explain=m=>{const h=HINTS.find(([k])=>(m||'').includes(k));return h?h[1]:m};
+function setState(st,msg){syncState=st;syncMsg=msg||'';paintChip()}
 function gtoken(silent){return new Promise((ok,no)=>{if(CLIENT_ID.startsWith('PUT'))return no(new Error('لم يُضبط Google Client ID بعد (راجع دليل التشغيل).'));
  if(!window.google)return no(new Error('تعذّر تحميل خدمة Google. تحقق من الإنترنت.'));
- google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:'https://www.googleapis.com/auth/drive https://www.googleapis.com/auth/userinfo.email',
- callback:r=>{if(!r.access_token)return no(new Error(r.error||'فشل الدخول'));token=r.access_token;fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json()).then(j=>{gmail=j.email||''}).catch(()=>{}).finally(()=>ok())},
+ google.accounts.oauth2.initTokenClient({client_id:CLIENT_ID,scope:scope(),include_granted_scopes:true,
+ callback:r=>{if(!r.access_token)return no(new Error(r.error||'فشل الدخول'));if(!google.accounts.oauth2.hasGrantedAllScopes(r,S.adv?SC_FULL:SC_FILE))return no(new Error('SCOPE_INSUFFICIENT'));
+  token=r.access_token;tokExp=Date.now()+(+r.expires_in||3600)*1e3;fetch('https://www.googleapis.com/oauth2/v3/userinfo',{headers:{Authorization:'Bearer '+token}}).then(x=>x.json()).then(j=>{gmail=j.email||''}).catch(()=>{}).finally(()=>ok())},
  error_callback:e=>no(new Error(e.type||'أُلغي الدخول'))}).requestAccessToken(silent?{prompt:''}:{})})}
-const api=async(u,o={})=>{const r=await fetch(u,{...o,headers:{Authorization:'Bearer '+token,...(o.headers||{})}});if(!r.ok)throw new Error('Google Drive: '+r.status);return r};
-async function sync(silent){if(!token)await gtoken(silent);const name=S.syncName||NEW_FILE;let id=S.backup?S.backup.id:S.fileId;
- if(!id&&!S.backup){const q=encodeURIComponent(`name='${name}' and trashed=false`);id=((await(await api('https://www.googleapis.com/drive/v3/files?q='+q+'&fields=files(id)')).json()).files[0]||{}).id||null}
- if(id){try{merge(((await(await api(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json()).collections)||{})}catch(e){if(!/404/.test(e.message))throw e;if(S.backup)throw new Error('ملف النسخة الاحتياطية غير موجود في Drive.');id=null}}
- const body=JSON.stringify(payload('sync'));
- if(id)await api(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});
- else{const b='afsb',mp=`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name,mimeType:'application/json'})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
-  id=(await(await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp})).json()).id}
- if(!S.backup)S.fileId=id;S.lastSync=Date.now();save()}
+const api=async(u,o={},n=0)=>{const r=await fetch(u,{...o,headers:{Authorization:'Bearer '+token,...(o.headers||{})}});if(r.ok)return r;const t=await r.text();let rs='';try{rs=JSON.parse(t).error.errors[0].reason}catch{}
+ if((r.status===429||r.status>=500||(r.status===403&&/ateLimit/.test(rs)))&&n<3){await new Promise(z=>setTimeout(z,1e3*2**n));return api(u,o,n+1)}
+ if(r.status===401)token=null;const e=new Error(`Drive ${r.status} ${rs}`);e.status=r.status;throw e};
+const verOf=async id=>(await(await api(`https://www.googleapis.com/drive/v3/files/${id}?fields=version`)).json()).version;
+async function fileId(){if(S.adv&&S.backup)return S.backup.id;if(S.fileId)return S.fileId;const q=encodeURIComponent(`name='${S.syncName||SHARED_NAME}' and trashed=false`);
+ return(((await(await api('https://www.googleapis.com/drive/v3/files?q='+q+'&orderBy='+encodeURIComponent('modifiedTime desc')+'&fields=files(id)')).json()).files||[])[0]||{}).id||null}
+async function sync(silent){if(syncing)return;syncing=true;setState('busy');
+ try{if(!tokOk())await gtoken(silent);let id=await fileId(),pulled=0,pushed=false;
+  for(let i=0;i<3&&!pushed;i++){let ver=null;
+   if(id){try{ver=await verOf(id);pulled+=merge((await(await api(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json()).collections||{})}catch(e){if(e.status!==404||(S.adv&&S.backup))throw e;id=null;S.fileId=null}}
+   const body=JSON.stringify(payload('sync'));
+   if(id){if(ver&&await verOf(id)!==ver)continue;await api(`https://www.googleapis.com/upload/drive/v3/files/${id}?uploadType=media`,{method:'PATCH',headers:{'Content-Type':'application/json'},body});pushed=true}
+   else{const b='afsb',mp=`--${b}\r\nContent-Type: application/json\r\n\r\n${JSON.stringify({name:S.syncName||SHARED_NAME,mimeType:'application/json'})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${body}\r\n--${b}--`;
+    id=(await(await api('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id',{method:'POST',headers:{'Content-Type':'multipart/related; boundary='+b},body:mp})).json()).id;pushed=true}}
+  if(!pushed)throw new Error('تغيّر الملف أثناء المزامنة');
+  if(!(S.adv&&S.backup))S.fileId=id;S.lastSync=Date.now();S.lastInfo={pulled,pushed};dirty=false;await save();setState('ok')}
+ catch(e){setState(/popup|access_denied|Drive 401|SCOPE_INSUFFICIENT/.test(e.message)?'auth':'err',explain(e.message));throw e}finally{syncing=false}}
+const syncAuto=()=>sync(true).then(refresh).catch(()=>{});
+function refresh(){if(!user)return;const u=get('users',user.id);if(!u||u.deleted||!mobOK(u)){user=null;token=null;login();return}user=u;if($('#v')&&!document.querySelector('.ov'))view();paintChip()}
+function paintChip(){const c=$('#stt');if(!c)return;const t=S.lastSync?new Date(S.lastSync).toLocaleTimeString(S.lang,{hour:'2-digit',minute:'2-digit'}):'';
+ c.textContent={busy:'⟳ جارٍ المزامنة…',ok:'✓ '+t+(S.lastInfo&&S.lastInfo.pulled?' · جُلب '+S.lastInfo.pulled:''),err:'⚠ '+syncMsg,auth:'⚠ اضغط للمزامنة',idle:canAuto()?'✓ '+t:'● غير متزامن'}[syncState];
+ c.style.color=syncState==='err'||syncState==='auth'?'var(--er)':''}
+const syncInfo=()=>S.lastSync?`آخر مزامنة: ${new Date(S.lastSync).toLocaleString(S.lang)}${S.lastInfo?' · جُلب '+S.lastInfo.pulled+(S.lastInfo.pushed?' · أُرسل':''):''}`:'لم تتم مزامنة بعد';
 /* ---- start / login ---- */
 const app=h=>{$('#app').innerHTML=h};
-async function boot(){S=await kvGet('state');if(!S){S={device:uid(),data:{},fileId:null,syncName:null,lastSync:null};await save()}S.lang??='ar';applyLang();
+async function boot(){S=await kvGet('state');if(!S){S={device:uid(),data:{},fileId:null,syncName:null,lastSync:null};await save()}S.lang??='ar';if(!S.adv)delete S.backup;if(S.syncName==='AFS_Mobile_Sync.json'){S.syncName=SHARED_NAME;S.fileId=null}applyLang();
  if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});all('users').length?login():welcome()}
 function welcome(){app(`<div class="ct"><div style="font-size:46px">💼</div><h1>AFS Accountant</h1><p class="mu">حساباتك معك أينما كنت</p></div>
 <div style="margin-top:50px"><button class="p" id="g">الدخول بحساب Google</button><button class="w" id="n">حساب جديد على هذا الهاتف فقط</button><p class="err" id="e"></p>
@@ -107,23 +132,26 @@ function welcome(){app(`<div class="ct"><div style="font-size:46px">💼</div><h
  $('#g').onclick=async()=>{try{await gtoken();linkScreen()}catch(e){$('#e').textContent=e.message}};$('#n').onclick=()=>linkScreen(true)}
 function linkScreen(forceNew){let isNew=!!forceNew;const draw=()=>{app(`<h1>${isNew?'حساب جديد':'ربط بحساب الحاسوب'}</h1>${gmail?`<div class="card ok">✓ ${esc(gmail)}</div>`:''}
 <input id="u" placeholder="اسم المستخدم" autocapitalize="none" autocomplete="username"><input id="p" type="password" placeholder="كلمة المرور" autocomplete="current-password">
-${isNew?'<input id="p2" type="password" placeholder="تأكيد كلمة المرور">':'<label class="mu">ملف البيانات (.afs) المُصدَّر من الحاسوب</label><input id="f" type="file">'}
+${isNew?'<input id="p2" type="password" placeholder="تأكيد كلمة المرور">':'<label class="mu">ملف البيانات (.afs) — اختياري إذا وُجد ملف المزامنة في Drive</label><input id="f" type="file">'}
 <p class="err" id="e"></p><button class="p" id="go">${isNew?'إنشاء الحساب':'دخول ومزامنة'}</button>
 <button class="lk" id="sw">${isNew?'لدي حساب في الحاسوب — ربط':'لا أملك ملفاً: إنشاء حساب جديد غير مرتبط'}</button><button class="lk" id="bk">رجوع</button>`);
  $('#sw').onclick=()=>{isNew=!isNew;draw()};$('#bk').onclick=welcome;
  $('#go').onclick=async()=>{const e=m=>$('#e').textContent=m,u=$('#u').value,p=$('#p').value;if(!u||!p)return e('أدخل اسم المستخدم وكلمة المرور');
   try{$('#go').textContent='جارٍ العمل…';
   if(isNew){if(p!==$('#p2').value)return e('كلمتا المرور غير متطابقتين');S.data={};S.fileId=null;S.syncName=NEW_FILE;seed();user=await newUser(u,p)}
-  else{const f=$('#f').files[0];if(!f)return e('اختر ملف البيانات (.afs)');let j;try{j=JSON.parse(await f.text())}catch{return e('الملف غير صالح')}
-   if(j.app!=='AFS Accountant'||!j.collections)return e('هذا ليس ملف AFS Accountant');S.data={};S.fileId=null;S.syncName=LINKED_FILE;merge(j.collections);
-   user=await check(p,u);if(!user){S.data={};await save();return e('اسم المستخدم أو كلمة المرور غير صحيحة')}}
+  else{S.syncName=SHARED_NAME;S.fileId=null;let cols=null;
+   if(token){try{const id=await fileId();if(id)cols=(await(await api(`https://www.googleapis.com/drive/v3/files/${id}?alt=media`)).json()).collections}catch(x){return e(explain(x.message))}}
+   const f=$('#f').files[0];if(!cols&&f){let j;try{j=JSON.parse(await f.text())}catch{return e('الملف غير صالح')}if(j.app!=='AFS Accountant'||!j.collections)return e('هذا ليس ملف AFS Accountant');cols=j.collections}
+   if(!cols)return e('لم يُعثر على ملف المزامنة في Drive. أنشئه من الحاسوب (الإعدادات ← Google Drive ← ربط تلقائي) أو اختر ملف .afs هنا.');
+   S.data={};merge(cols);user=await check(p,u);if(!user){S.data={};await save();return e('اسم المستخدم أو كلمة المرور غير صحيحة')}
+   if(!mobOK(user)){S.data={};user=null;await save();return e('هذا المستخدم غير مسموح له باستخدام الهاتف.')}}
   await save();if(token)try{await sync()}catch(x){console.warn(x)}shell()}catch(x){e(x.message)}finally{if($('#go'))$('#go').textContent=isNew?'إنشاء الحساب':'دخول ومزامنة'}}};draw()}
 function login(){app(`<div class="ct"><div style="font-size:40px">🔒</div><h1>تسجيل الدخول</h1></div><input id="u" placeholder="اسم المستخدم" autocapitalize="none"><input id="p" type="password" placeholder="كلمة المرور"><p class="err" id="e"></p><button class="p" id="go">دخول</button><button class="lk" id="lg">English / عربي</button>`);$('#lg').onclick=()=>toggleLang(login);
- $('#go').onclick=async()=>{user=await check($('#p').value,$('#u').value);user?afterLogin():$('#e').textContent='اسم المستخدم أو كلمة المرور غير صحيحة'}}
+ $('#go').onclick=async()=>{user=await check($('#p').value,$('#u').value);if(user&&!mobOK(user)){user=null;return $('#e').textContent='هذا المستخدم غير مسموح له باستخدام الهاتف.'}user?afterLogin():$('#e').textContent='اسم المستخدم أو كلمة المرور غير صحيحة'}}
 /* ---- shell ---- */
 const TABS=[['home','الرئيسية'],['list','القيود'],['acc','الحسابات'],['rep','التقارير'],['set','الإعدادات']];
-function shell(){app(`<div id="v"></div><div class="tabs">${TABS.map(([k,n])=>`<button data-k="${k}" class="${k===tab?'on':''}">${n}</button>`).join('')}</div><button class="fab" id="add" aria-label="قيد جديد">+</button>`);
- document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.k;shell()});$('#add').onclick=()=>entryForm();view()}
+function shell(){app(`<div class="chip" id="st"><span id="stt"></span><span class="mu">${esc(user.username)}${lvl(user)==='view'?' · عرض فقط':lvl(user)==='entry'?' · إدخال':''}</span></div><div id="v"></div><div class="tabs">${TABS.map(([k,n])=>`<button data-k="${k}" class="${k===tab?'on':''}">${n}</button>`).join('')}</div><button class="fab" id="add" aria-label="قيد جديد">+</button>`);
+ document.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.k;shell()});$('#add').onclick=()=>entryForm();if(lvl(user)==='view')$('#add').style.display='none';$('#st').onclick=()=>sync(false).then(refresh).catch(x=>alert(explain(x.message)));paintChip();view()}
 const view=()=>({home,list,acc,rep:reports,set}[tab])();
 const V=h=>{$('#v').innerHTML=h};
 const catName=id=>(get('categories',id)||{}).name||'';
@@ -144,8 +172,8 @@ function acc(){const c=capital();V(`<h1>الحسابات</h1>${c.accs.map(a=>`<d
 function sheet(h){const o=document.createElement('div');o.className='ov';o.innerHTML=`<div class="sh">${h}</div>`;o.onclick=e=>{if(e.target===o)o.remove()};document.body.appendChild(o);return o}
 function stmt(id,mv){const a=get('banks',id),[am,od]=opening(a);let b=am;const rows=[[od,'رصيد افتتاحي',am,b],...(mv[id]||[]).map(m=>[m.date,m.text,m.amount,b+=m.amount])];
  sheet(`<h1>${esc(a.name)}</h1>${rows.reverse().map(r=>`<div class="row" style="padding:7px 0;border-top:1px solid var(--bd)"><span>${esc(r[1])}<br><span class="mu">${r[0]}</span></span><span style="text-align:left"><b class="${r[2]<0?'er':'ok'} num">${r[2]>0?'+':''}${fmt(r[2],a.currency)}</b><br><span class="mu num">${fmt(r[3],a.currency)}</span></span></div>`).join('')}`)}
-function rowSheet(id){const t=get('transactions',id),o=sheet(`<h1>${esc(t.description||catName(t.category_id)||'قيد')}</h1><p class="mu">${t.date} · ${fmt(t.amount,t.currency)} ${t.currency}</p><button class="p" id="ed">تعديل</button><button class="w er" id="dl">حذف</button>`);
- $('.ov #ed').onclick=()=>{o.remove();entryForm(id)};$('.ov #dl').onclick=()=>{if(locked(t.date)&&!t.pending)return alert('هذه الفترة مغلقة ولا يمكن تعديلها.');if(confirm('حذف هذا القيد؟')){del('transactions',id);o.remove();shell()}}}
+function rowSheet(id){const t=get('transactions',id),o=sheet(`<h1>${esc(t.description||catName(t.category_id)||'قيد')}</h1><p class="mu">${t.date} · ${fmt(t.amount,t.currency)} ${t.currency}</p>${can('transactions',t)?'<button class="p" id="ed">تعديل</button><button class="w er" id="dl">حذف</button>':''}`);
+ ($('.ov #ed')||{}).onclick=()=>{o.remove();entryForm(id)};($('.ov #dl')||{}).onclick=()=>{if(locked(t.date)&&!t.pending)return alert('هذه الفترة مغلقة ولا يمكن تعديلها.');if(confirm('حذف هذا القيد؟')){del('transactions',id);o.remove();shell()}}}
 function entryForm(id){const old=id&&get('transactions',id),accs=all('banks');if(!accs.length)return alert('أضف حساباً من الإعدادات أولاً.');
  let kind=old?.kind||'expense';const opt=(L,sel)=>L.map(x=>`<option value="${x.id}" ${x.id===sel?'selected':''}>${esc(x.name)}${x.currency?' ('+x.currency+')':''}</option>`).join('');
  const o=sheet(`<h1>${old?'تعديل قيد':'قيد جديد'}</h1><div class="seg" id="k">${[['expense','مصروف'],['income','إيراد'],['transfer','تحويل']].map(([k,n])=>`<button data-k="${k}">${n}</button>`).join('')}</div>
@@ -161,14 +189,14 @@ function entryForm(id){const old=id&&get('transactions',id),accs=all('banks');if
   if(kind==='transfer'){const to=q('#to').value,b=get('banks',to);if(to===aid)return e('اختر حسابين مختلفين');const at=b.currency===a.currency?amount:parseFloat(q('#at').value);if(!(at>0))return e('أدخل المبلغ المستلم');Object.assign(rec,{to_account_id:to,category_id:null,amount_to:at})}
   else{rec.category_id=q('#ct').value;rec.to_account_id=null;delete rec.amount_to}
   if(date>today()){rec.pending=true;delete rec.confirmed}else if(!rec.pending)rec.pending=false;put('transactions',rec,id);o.remove();shell()}}
-function set(){const en=S.lang==='en';V(`<h1>الإعدادات</h1><div class="card"><div class="mu">المستخدم</div><b>${esc(user.username)}</b><br><span class="mu">${S.lastSync?'آخر مزامنة: '+new Date(S.lastSync).toLocaleString(S.lang):'لم تتم مزامنة بعد'}</span><p class="err" id="e"></p><button class="p" id="sy">مزامنة مع Google Drive</button></div>
-<div class="card"><b>ملف النسخة الاحتياطية</b><br><span class="mu">${S.backup?esc(S.backup.name):'غير محدد'}</span><p class="mu">يُحمَّل هذا الملف تلقائياً عند كل فتح للتطبيق.</p><button class="w" id="bk">اختيار ملف من Drive</button></div>
+function set(){const en=S.lang==='en';V(`<h1>الإعدادات</h1><div class="card"><div class="mu">المستخدم</div><b>${esc(user.username)}</b><br><span class="mu">${syncInfo()}</span><p class="err" id="e"></p><button class="p" id="sy">مزامنة مع Google Drive</button></div>
+<div class="card"><b>ملف المزامنة</b><br><span class="mu">${esc((S.backup&&S.adv)?S.backup.name:S.syncName||SHARED_NAME)} ${S.fileId||S.backup?'✓':''}</span><label class="row" style="margin-top:8px"><span class="mu">وصول كامل إلى Drive (متقدم)</span><input type="checkbox" id="adv" style="width:auto" ${S.adv?'checked':''}></label>${S.adv?'<button class="w" id="bk">اختيار ملف من Drive</button>':''}</div>
 <div class="card"><b>إدارة البيانات</b>${[['accounts','الحسابات'],['categories','التصنيفات'],['currencies','العملات وأسعار الصرف']].map(([k,n])=>`<button class="w" data-m="${k}">${n}</button>`).join('')}</div>
 <div class="card"><b>التفضيلات</b><div class="seg" style="margin-top:6px"><button data-l="ar" class="${en?'':'on'}">العربية</button><button data-l="en" class="${en?'on':''}">English</button></div><button class="w" id="pw">تغيير كلمة المرور</button></div>
 <div class="card"><b>نقل البيانات</b><button class="w" id="ex">تصدير ملف البيانات (.afs)</button><label class="mu">استيراد ودمج ملف .afs</label><input id="im" type="file"></div>
-<div class="card"><button class="w" id="lo">تسجيل الخروج</button><button class="w er" id="wp">حذف بيانات هذا الهاتف</button></div><p class="mu ct">AFS Accountant — نسخة الموبايل 1.2 · بدون فواتير</p>`);
- $('#sy').onclick=async()=>{$('#e').textContent='جارٍ المزامنة…';try{await sync();set();$('#e').textContent='تمت المزامنة ✓';$('#e').style.color='var(--ok)'}catch(x){$('#e').style.color='';$('#e').textContent=x.message}};
- document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>manage(b.dataset.m));document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.lang=b.dataset.l;save();applyLang();shell()});$('#pw').onclick=pwForm;$('#bk').onclick=pickBackup;
+<div class="card"><button class="w" id="lo">تسجيل الخروج</button><button class="w er" id="wp">حذف بيانات هذا الهاتف</button></div><p class="mu ct">AFS Accountant — نسخة الموبايل 1.3 · بدون فواتير</p>`);
+ $('#sy').onclick=async()=>{$('#e').textContent='جارٍ المزامنة…';try{await sync();set();$('#e').textContent='تمت المزامنة ✓';$('#e').style.color='var(--ok)'}catch(x){$('#e').style.color='';$('#e').textContent=explain(x.message)}};
+ document.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>manage(b.dataset.m));document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{S.lang=b.dataset.l;save();applyLang();shell()});$('#pw').onclick=pwForm;if($('#bk'))$('#bk').onclick=pickBackup;$('#adv').onchange=e=>{S.adv=e.target.checked;token=null;if(!S.adv)delete S.backup;save();set()};if(lvl(user)!=='full')document.querySelectorAll('[data-m]').forEach(b=>b.parentElement.remove());
  $('#ex').onclick=async()=>{const f=new File([JSON.stringify(payload('export'))],`AFS_Data_${today()}.afs`,{type:'application/json'});
   if(navigator.canShare&&navigator.canShare({files:[f]}))try{return await navigator.share({files:[f]})}catch{}const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;a.click()};
  $('#im').onchange=async e=>{try{const j=JSON.parse(await e.target.files[0].text());if(j.app!=='AFS Accountant')throw 0;alert('تم دمج '+merge(j.collections)+' سجل');shell()}catch{alert('الملف غير صالح')}};
@@ -198,7 +226,7 @@ function pwForm(){const o=sheet(`<h1>تغيير كلمة المرور</h1><input
   if(!q('#b').value||q('#b').value!==q('#c').value)return e('كلمتا المرور غير متطابقتين');const salt=hex(crypto.getRandomValues(new Uint8Array(16)));
   user=put('users',{...user,salt,hash:await pb(q('#b').value,salt)});o.remove();alert('تم تغيير كلمة المرور ✓')}}
 /* ---- backup file, auto-load, reports ---- */
-async function afterLogin(){shell();if(!(S.backup||S.fileId))return;try{await sync(true);if(user&&$('#v'))view()}catch(x){console.warn(x)}}
+async function afterLogin(){shell();if(canAuto())syncAuto()}
 async function pickBackup(){const o=sheet('<h1>اختر ملف النسخة الاحتياطية</h1><p class="mu">جارٍ التحميل…</p>'),h=s=>o.querySelector('.sh').innerHTML=s;
  try{if(!token)await gtoken();const q=encodeURIComponent("trashed=false and mimeType!='application/vnd.google-apps.folder'");
   const L=(await(await api('https://www.googleapis.com/drive/v3/files?q='+q+'&orderBy='+encodeURIComponent('modifiedTime desc')+'&pageSize=100&fields=files(id,name,modifiedTime)')).json()).files;
@@ -226,7 +254,11 @@ ${last?`<div class="card row" id="lc"><span><b>آخر فترة مغلقة</b><br
 function openStored(r){const o=sheet(`<h1>${esc(r.title||'تقرير')}</h1><p class="mu num">${esc(r.period_start||'')}${r.period_end?' → '+esc(r.period_end):''}</p>${r.summary?repHtml(r.summary):''}${r.html?`<iframe sandbox style="width:100%;height:60vh;border:1px solid var(--bd);border-radius:8px" srcdoc="${esc(r.html)}"></iframe>`:''}${r.text?`<pre style="white-space:pre-wrap;direction:ltr">${esc(r.text)}</pre>`:''}${r.pdf_b64?'<button class="p" id="pd">فتح PDF</button>':''}`);
  if(r.pdf_b64)o.querySelector('#pd').onclick=()=>{const b=atob(r.pdf_b64),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);window.open(URL.createObjectURL(new Blob([u],{type:'application/pdf'})))}}
 /* ---- language ---- */
-const EN={'ملف النسخة الاحتياطية':'Backup file','غير محدد':'Not set','اختيار ملف من Drive':'Choose file from Drive','اختر ملف النسخة الاحتياطية':'Choose the backup file','جارٍ التحميل…':'Loading…','لم يوجد ملف مطابق.':'No matching file.','بحث بالاسم':'Search by name','ملف النسخة الاحتياطية غير موجود في Drive.':'Backup file not found in Drive.','يُحمَّل هذا الملف تلقائياً عند كل فتح للتطبيق.':'This file loads automatically every time you open the app.',
+const EN={'ملف المزامنة':'Sync file','وصول كامل إلى Drive (متقدم)':'Full Drive access (advanced)','هذا المستخدم غير مسموح له باستخدام الهاتف.':'This user is not allowed to use the phone.','ليس لديك صلاحية لهذا الإجراء':'You do not have permission for this action',
+'لم يُعثر على ملف المزامنة في Drive. أنشئه من الحاسوب (الإعدادات ← Google Drive ← ربط تلقائي) أو اختر ملف .afs هنا.':'Sync file not found in Drive. Create it from the desktop (Settings → Google Drive → Auto-link) or choose a .afs file here.','ملف البيانات (.afs) — اختياري إذا وُجد ملف المزامنة في Drive':'Data file (.afs) — optional if the sync file exists in Drive',
+'● غير متزامن':'● Not synced','⚠ اضغط للمزامنة':'⚠ Tap to sync','لا يوجد اتصال بالإنترنت.':'No internet connection.','مساحة Google Drive ممتلئة.':'Your Google Drive storage is full.','أُلغي الدخول بحساب Google.':'Google sign-in was cancelled.','تغيّر الملف أثناء المزامنة، أعد المحاولة.':'The file changed during sync; try again.','طلبات كثيرة إلى Google. جرّب بعد قليل.':'Too many requests to Google. Try again shortly.','لم يُعثر على الملف المشترك في Drive.':'Shared file not found in Drive.',
+'فعّل Google Drive API في مشروعك (APIs and Services ← Library).':'Enable the Google Drive API in your project (APIs and Services → Library).','لم تُمنح صلاحية Drive. أعد الدخول وأشّر مربع Drive في شاشة الموافقة.':'Drive permission was not granted. Sign in again and tick the Drive box.','لم تُمنح صلاحية Drive. أعد الدخول وأشّر مربع Drive.':'Drive permission was not granted. Sign in again and tick the Drive box.',
+'هذا الملف لم ينشئه التطبيق. من الحاسوب استخدم «ربط تلقائي» بنفس Client ID، أو فعّل الوصول الكامل (متقدم).':'This file was not created by the app. On the desktop use Auto-link with the same Client ID, or enable full access (advanced).','انتهت جلسة Google. اضغط للمزامنة وسجّل الدخول من جديد.':'Google session ended. Tap to sync and sign in again.','تعذّر فتح نافذة Google. اضغط شريط المزامنة في الأعلى.':'Could not open the Google window. Tap the sync bar at the top.','ملف النسخة الاحتياطية':'Backup file','غير محدد':'Not set','اختيار ملف من Drive':'Choose file from Drive','اختر ملف النسخة الاحتياطية':'Choose the backup file','جارٍ التحميل…':'Loading…','لم يوجد ملف مطابق.':'No matching file.','بحث بالاسم':'Search by name','ملف النسخة الاحتياطية غير موجود في Drive.':'Backup file not found in Drive.','يُحمَّل هذا الملف تلقائياً عند كل فتح للتطبيق.':'This file loads automatically every time you open the app.',
 'التقارير':'Reports','التقرير الحالي — معاينة قبل الإغلاق':'Current report — preview before closing','آخر فترة مغلقة':'Last closed period','التقارير المحفوظة في الملف':'Reports saved in the file','لا توجد تقارير محفوظة في الملف بعد.':'No reports saved in the file yet.','الإيرادات':'Income','المصروفات':'Expenses','نتيجة الصفقات':'Deals result','الصافي':'Net','رأس المال في البداية':'Opening capital','رأس المال في النهاية':'Closing capital','فروقات أخرى (أرصدة افتتاحية وأسعار صرف)':'Other differences (opening balances, exchange rates)','المصروفات حسب التصنيف':'Expenses by category','الإيرادات حسب التصنيف':'Income by category','أرصدة الحسابات':'Account balances','فتح PDF':'Open PDF','تقرير':'Report','حساباتك معك أينما كنت':'Your accounts, wherever you are','الدخول بحساب Google':'Sign in with Google','حساب جديد على هذا الهاتف فقط':'New account on this phone only','المزامنة عبر ملف خاص في Google Drive الخاص بك':'Syncs through a private file in your own Google Drive',
 'لم يُضبط Google Client ID بعد (راجع دليل التشغيل).':'Google Client ID is not set yet.','تعذّر تحميل خدمة Google. تحقق من الإنترنت.':'Could not load Google. Check your connection.','فشل الدخول':'Sign-in failed','أُلغي الدخول':'Sign-in cancelled',
 'حساب جديد':'New account','ربط بحساب الحاسوب':'Link to desktop account','اسم المستخدم':'Username','كلمة المرور':'Password','تأكيد كلمة المرور':'Confirm password','ملف البيانات (.afs) المُصدَّر من الحاسوب':'Data file (.afs) exported from the desktop','إنشاء الحساب':'Create account','دخول ومزامنة':'Sign in and sync','لدي حساب في الحاسوب — ربط':'I have a desktop account — link it','لا أملك ملفاً: إنشاء حساب جديد غير مرتبط':'No file: create a new unlinked account','رجوع':'Back','جارٍ العمل…':'Working…',
@@ -234,13 +266,13 @@ const EN={'ملف النسخة الاحتياطية':'Backup file','غير مح�
 'الرئيسية':'Home','القيود':'Entries','الحسابات':'Accounts','الإعدادات':'Settings','رأس المال (د.ع)':'Capital (IQD)','إيرادات الشهر':'Income this month','مصروفات الشهر':'Expenses this month','آخر القيود':'Recent entries','لا توجد قيود بعد.':'No entries yet.','لا توجد قيود.':'No entries.','لا توجد حسابات.':'No accounts.','موافقة':'Approve','تحويل':'Transfer','قيد':'Entry','تعديل':'Edit','حذف':'Delete',
 'هذه الفترة مغلقة ولا يمكن تعديلها.':'This period is closed and cannot be edited.','حذف هذا القيد؟':'Delete this entry?','تعديل قيد':'Edit entry','قيد جديد':'New entry','مصروف':'Expense','إيراد':'Income','المبلغ':'Amount','المبلغ المستلم (إن اختلفت العملة)':'Amount received (if currency differs)','الوصف':'Description','حفظ':'Save','أضف حساباً من الإعدادات أولاً.':'Add an account in Settings first.',
 'أدخل مبلغاً صحيحاً':'Enter a valid amount','اختر التاريخ':'Choose a date','هذه الفترة مغلقة ولا يمكن إضافة قيود فيها.':'This period is closed; entries cannot be added.','اختر حسابين مختلفين':'Choose two different accounts','أدخل المبلغ المستلم':'Enter the amount received',
-'المستخدم':'User','لم تتم مزامنة بعد':'Not synced yet','مزامنة مع Google Drive':'Sync with Google Drive','جارٍ المزامنة…':'Syncing…','تمت المزامنة ✓':'Synced ✓','نقل البيانات':'Data transfer','تصدير ملف البيانات (.afs)':'Export data file (.afs)','استيراد ودمج ملف .afs':'Import and merge a .afs file','تسجيل الخروج':'Sign out','AFS Accountant — نسخة الموبايل 1.2 · بدون فواتير':'AFS Accountant — Mobile 1.2 · no invoices',
+'المستخدم':'User','لم تتم مزامنة بعد':'Not synced yet','مزامنة مع Google Drive':'Sync with Google Drive','جارٍ المزامنة…':'Syncing…','تمت المزامنة ✓':'Synced ✓','نقل البيانات':'Data transfer','تصدير ملف البيانات (.afs)':'Export data file (.afs)','استيراد ودمج ملف .afs':'Import and merge a .afs file','تسجيل الخروج':'Sign out','AFS Accountant — نسخة الموبايل 1.3 · بدون فواتير':'AFS Accountant — Mobile 1.3 · no invoices',
 'إدارة البيانات':'Manage data','التصنيفات':'Categories','العملات وأسعار الصرف':'Currencies and exchange rates','التفضيلات':'Preferences','تغيير كلمة المرور':'Change password','كلمة المرور الحالية':'Current password','كلمة المرور الجديدة':'New password','تأكيد كلمة المرور الجديدة':'Confirm new password','إضافة':'Add','اسم الحساب':'Account name','صندوق نقدي':'Cash box','حساب بنكي':'Bank account','الرصيد الافتتاحي':'Opening balance','اسم التصنيف':'Category name','رمز العملة (مثل EUR)':'Currency code (e.g. EUR)','اسم العملة':'Currency name','السعر مقابل الدينار':'Rate in IQD',
 'لا يمكن حذف حساب عليه حركات.':'Cannot delete an account that has activity.','حذف هذا العنصر؟':'Delete this item?','لا يمكن حذف عملة مستخدمة في حساب.':'Cannot delete a currency used by an account.','تم تغيير كلمة المرور ✓':'Password changed ✓','سعر الصرف الجديد مقابل الدينار':'New rate in IQD','حذف بيانات هذا الهاتف':'Erase data on this phone','سيُحذف كل ما على هذا الهاتف (بياناتك في الحاسوب وDrive لا تتأثر). متابعة؟':'Everything on this phone will be erased (desktop and Drive data are not affected). Continue?',
 'أدخل الاسم':'Enter a name','أدخل رمزاً من 3 أحرف':'Enter a 3-letter code','أدخل سعراً صحيحاً':'Enter a valid rate','العملة موجودة':'Currency already exists','كلمة المرور الحالية غير صحيحة':'Current password is wrong','الصندوق النقدي':'Cash box','رصيد افتتاحي':'Opening balance',
 'إيجارات':'Rents','مبيعات':'Sales','راتب':'Salary','إيرادات أخرى':'Other income','مصاريف شهرية':'Monthly expenses','مصاريف العمل':'Business expenses','فواتير':'Bills','وقود ونقل':'Fuel and transport','مصاريف شخصية':'Personal expenses','مصاريف أخرى':'Other expenses'};
-const SUB=[['حسابات ','Accounts '],['أصول ','Assets '],['صفقات ','Deals '],['مجدول','Scheduled'],['آخر مزامنة: ','Last sync: '],['بانتظار الموافقة','Pending approval'],['تم دمج ','Merged '],[' سجل',' records']];
-const tr=s=>{if(S?.lang!=='en'||!/[\u0600-\u06FF]/.test(s))return s;const k=s.trim();if(EN[k])return s.replace(k,EN[k]);let r=s;for(const[a,b]of SUB)r=r.split(a).join(b);return r};
+const SUB=[['جُلب ','Pulled '],['أُرسل','Sent'],['عرض فقط','View only'],['إدخال','Entry'],['حسابات ','Accounts '],['أصول ','Assets '],['صفقات ','Deals '],['مجدول','Scheduled'],['آخر مزامنة: ','Last sync: '],['بانتظار الموافقة','Pending approval'],['تم دمج ','Merged '],[' سجل',' records']];
+const tr=s=>{if(S?.lang!=='en'||!/[\u0600-\u06FF]/.test(s))return s;const k=s.trim();if(EN[k])return s.replace(k,EN[k]);if(k.startsWith('⚠ ')&&EN[k.slice(2)])return s.replace(k.slice(2),EN[k.slice(2)]);let r=s;for(const[a,b]of SUB)r=r.split(a).join(b);return r};
 const _al=alert.bind(window),_cf=confirm.bind(window),_pr=prompt.bind(window);window.alert=m=>_al(tr(m));window.confirm=m=>_cf(tr(m));window.prompt=(m,d)=>_pr(tr(m),d);
 function applyLang(){document.documentElement.lang=S.lang;document.documentElement.dir=S.lang==='en'?'ltr':'rtl';trNode(document.body)}
 function toggleLang(back){S.lang=S.lang==='en'?'ar':'en';save();applyLang();back()}
@@ -248,6 +280,9 @@ function trNode(n){if(n.nodeType===3){const v=tr(n.nodeValue);if(v!==n.nodeValue
  [n,...n.querySelectorAll('[placeholder]')].forEach(e=>{const p=e.getAttribute&&e.getAttribute('placeholder');if(p){const v=tr(p);if(v!==p)e.setAttribute('placeholder',v)}});
  const w=document.createTreeWalker(n,NodeFilter.SHOW_TEXT);let x;while(x=w.nextNode()){const v=tr(x.nodeValue);if(v!==x.nodeValue)x.nodeValue=v}}
 new MutationObserver(ms=>{for(const m of ms){if(m.type==='characterData')trNode(m.target);m.addedNodes.forEach(trNode)}}).observe(document.body,{childList:true,subtree:true,characterData:true});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&user&&canAuto()&&Date.now()-(S.lastSync||0)>3e4)syncAuto()});
+setInterval(()=>{if(!document.hidden&&user&&canAuto()&&!syncing&&Date.now()-(S.lastSync||0)>6e4)syncAuto()},3e4);
+addEventListener('error',e=>{if((e.message||'').includes(NOPERM))alert(NOPERM)});addEventListener('unhandledrejection',e=>{if(((e.reason||{}).message||'').includes(NOPERM))alert(NOPERM)});
 boot();
 </script>
 </body>
